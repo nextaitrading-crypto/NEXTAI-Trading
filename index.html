@@ -1,40 +1,337 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NEXTRADE AI</title>
-  <style>
-    body {
-      margin: 0;
-      font-family: Arial, sans-serif;
-      background: #101827;
-      color: white;
-      text-align: center;
-      padding: 70px 20px;
-    }
-    h1 { color: #60a5fa; font-size: 38px; }
-    p { color: #cbd5e1; line-height: 1.7; }
-    .card {
-      max-width: 600px;
-      margin: 30px auto;
-      padding: 25px;
-      background: #1e293b;
-      border-radius: 14px;
-    }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEXTRADE AI — Read-Only Architecture & Engineering Demonstration</title>
+    <meta name="description" content="Technical architecture, design specifications, and engineering milestones of NEXTRADE AI: a read-only software demonstration of a NIFTY 50 options trading workstation.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="assets/styles.css">
 </head>
-<body>
-  <h1>NEXTRADE AI</h1>
-  <p>AI-Powered Research and Data Visualization Project</p>
+<body class="bg-obsidian text-zinc-300 font-sans antialiased selection:bg-emerald-500/20 selection:text-emerald-300 min-h-screen flex flex-col">
 
-  <div class="card">
-    <h2>Project Overview</h2>
-    <p>A software project exploring data visualization,
-    AI research, and secure application architecture.</p>
-    <p>Read-only demonstration. No live trading or
-    broker order execution.</p>
-    <p><strong>Status:</strong> Under Development</p>
-  </div>
+    <!-- Top Banner: Read-Only Demonstration Notice -->
+    <div class="bg-zinc-950 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-400/90 font-mono flex items-center justify-between sticky top-0 z-50 backdrop-blur-md bg-opacity-90">
+        <div class="flex items-center gap-2 max-w-7xl mx-auto w-full">
+            <span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span class="font-bold tracking-wider uppercase">[READ-ONLY SOFTWARE ARCHITECTURE DEMONSTRATION]</span>
+            <span class="hidden sm:inline text-zinc-400">| Static educational export — No operational cloud services, no live market data feeds, no broker connections, and no order execution.</span>
+        </div>
+        <div class="hidden md:flex items-center gap-3">
+            <span class="badge badge-emerald">MODE: READ-ONLY DEMO</span>
+            <span class="badge badge-crimson">LIVE_EXECUTION: NONE</span>
+        </div>
+    </div>
+
+    <!-- Navigation Header -->
+    <header class="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur sticky top-8 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-gradient-to-tr from-emerald-600 to-emerald-400 flex items-center justify-center font-mono font-bold text-black text-lg shadow-lg shadow-emerald-950/50">
+                    N
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-extrabold text-white tracking-tight text-lg">NEXTRADE AI</span>
+                        <span class="text-xs px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono border border-zinc-700">Architecture Showcase</span>
+                    </div>
+                    <div class="text-[11px] text-zinc-500 font-mono">Software Design & Specification • NIFTY 50 Options</div>
+                </div>
+            </div>
+
+            <nav class="hidden md:flex items-center gap-6 text-sm font-medium">
+                <a href="#overview" class="text-zinc-400 hover:text-white transition">Overview</a>
+                <a href="#architecture" class="text-zinc-400 hover:text-white transition">Architecture Design</a>
+                <a href="#tech-stack" class="text-zinc-400 hover:text-white transition">Tech Stack</a>
+                <a href="#phases" class="text-zinc-400 hover:text-white transition">Milestones</a>
+                <a href="#safety" class="text-zinc-400 hover:text-white transition">Safety Architecture</a>
+                <a href="https://github.com/nextaitrading-crypto/NEXTAI-Trading" target="_blank" rel="noopener noreferrer" class="btn-github">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+                    GitHub Repo
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="flex-grow">
+
+        <!-- Hero Section -->
+        <section id="overview" class="py-16 md:py-24 border-b border-zinc-800/80 relative overflow-hidden">
+            <div class="absolute inset-0 bg-radial-glow opacity-30 pointer-events-none"></div>
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/30 text-emerald-400 text-xs font-mono mb-6">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    Demonstration Scope: NIFTY 50 Options Workstation Design (NSE_FO)
+                </div>
+                <h1 class="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl">
+                    NIFTY 50 Options Workstation: <span class="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400">Software Architecture & Engineering</span> Demonstration
+                </h1>
+                <p class="mt-6 text-lg sm:text-xl text-zinc-400 max-w-3xl leading-relaxed">
+                    A technical demonstration of the NEXTRADE AI workstation architecture. This static showcase outlines the software design, risk controls, options chain visualization schemas, and multi-layer process isolation engineered for NIFTY 50 options.
+                </p>
+
+                <!-- Demonstration Notice Callout -->
+                <div class="mt-6 p-4 rounded-lg bg-zinc-900/80 border border-amber-500/40 text-xs font-mono text-zinc-300 max-w-4xl">
+                    <div class="text-amber-400 font-bold mb-1">[DEMONSTRATION NOTICE]</div>
+                    This website is a static architecture overview. No live trading, broker account connections, automated order execution, or live exchange telemetry are active on this public site. All metrics and diagrams are structural specifications.
+                </div>
+
+                <!-- Structural Specification Metric Strip -->
+                <div class="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl font-mono text-xs">
+                    <div class="card-metric">
+                        <div class="text-zinc-500 mb-1">SPECIFIED UNIVERSE</div>
+                        <div class="text-white font-bold text-sm">NIFTY 50 CE & PE</div>
+                        <div class="text-[10px] text-emerald-400 mt-1">NSE_FO Scope Only</div>
+                    </div>
+                    <div class="card-metric">
+                        <div class="text-zinc-500 mb-1">DESIGNED GATES</div>
+                        <div class="text-emerald-400 font-bold text-sm">PHASE 13 RISK VETO</div>
+                        <div class="text-[10px] text-zinc-400 mt-1">Deterministic Overrides</div>
+                    </div>
+                    <div class="card-metric">
+                        <div class="text-zinc-500 mb-1">DATA FRESHNESS SPEC</div>
+                        <div class="text-cyan-400 font-bold text-sm">&lt; 5.0s STALE GATE</div>
+                        <div class="text-[10px] text-zinc-400 mt-1">Design Rule: Stale Feed Abort</div>
+                    </div>
+                    <div class="card-metric">
+                        <div class="text-zinc-500 mb-1">HOSTING ARCHITECTURE</div>
+                        <div class="text-purple-400 font-bold text-sm">DECOUPLED CLOUD</div>
+                        <div class="text-[10px] text-zinc-400 mt-1">Designed Architecture</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- System Architecture Section -->
+        <section id="architecture" class="py-16 md:py-20 border-b border-zinc-800">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="text-xs font-mono text-emerald-400 uppercase tracking-widest mb-2">// ARCHITECTURAL SPECIFICATION</div>
+                <h2 class="text-3xl font-extrabold text-white tracking-tight">Decoupled 7-Layer System Design</h2>
+                <p class="mt-3 text-zinc-400 max-w-2xl text-sm leading-relaxed">
+                    Designed for strict process isolation and operational security. In this design, the presentation workstation acts purely as a reactive display, completely isolated from internal execution loops.
+                </p>
+
+                <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="card-arch">
+                        <div class="card-arch-num">01</div>
+                        <h3 class="text-lg font-bold text-white mb-2">Workstation Presentation Layer</h3>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            React 18 + Vite SPA design in dark obsidian fintech styling. Engineered for charting layouts, options Greeks display schemas (Delta, Gamma, Theta, Vega), strike order book visualizers, and system telemetry indicators.
+                        </p>
+                    </div>
+
+                    <div class="card-arch">
+                        <div class="card-arch-num">02</div>
+                        <h3 class="text-lg font-bold text-white mb-2">Perimeter & Reverse Proxy Design</h3>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            Reverse proxy configuration with automated ACME TLS certificate management, HSTS headers, and isolated private container networks to prevent external database access.
+                        </p>
+                    </div>
+
+                    <div class="card-arch">
+                        <div class="card-arch-num">03</div>
+                        <h3 class="text-lg font-bold text-white mb-2">Backend Application Framework</h3>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            FastAPI application architecture handling REST API contracts, WebSocket connection pooling models, Pydantic V2 schemas, and bearer token authorization guards.
+                        </p>
+                    </div>
+
+                    <div class="card-arch">
+                        <div class="card-arch-num">04</div>
+                        <h3 class="text-lg font-bold text-white mb-2">Autonomous Scheduler Architecture</h3>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            Background worker model designed to run independently of client workstation state, evaluating defined market session hours (09:15–15:30 IST) during simulated cycles.
+                        </p>
+                    </div>
+
+                    <div class="card-arch">
+                        <div class="card-arch-num">05</div>
+                        <h3 class="text-lg font-bold text-white mb-2">Deterministic Risk Engine (Phase 13)</h3>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            Designed pre-trade veto authority. Models hard constraints for Maximum Daily Loss caps, Max Drawdown limits, and consecutive loss halts with zero algorithmic overrides.
+                        </p>
+                    </div>
+
+                    <div class="card-arch">
+                        <div class="card-arch-num">06</div>
+                        <h3 class="text-lg font-bold text-white mb-2">Data Freshness & Provenance Design</h3>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            Architecture for rejecting stale ticks (&gt;5.0s old) and enforcing strict separation between test-fixture records and verified paper simulation metrics.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Technology Stack Section -->
+        <section id="tech-stack" class="py-16 md:py-20 border-b border-zinc-800 bg-zinc-950/40">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="text-xs font-mono text-emerald-400 uppercase tracking-widest mb-2">// TECHNICAL SPECIFICATION</div>
+                <h2 class="text-3xl font-extrabold text-white tracking-tight">Technology & Engineering Stack</h2>
+
+                <div class="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-5">
+                        <div class="text-emerald-400 font-mono text-sm font-bold mb-3 flex items-center gap-2">
+                            <span>Frontend</span>
+                        </div>
+                        <ul class="space-y-2 text-xs text-zinc-400 font-mono">
+                            <li>• React 18 & TypeScript 5</li>
+                            <li>• Vite 5.4 Build Tooling</li>
+                            <li>• Tailwind CSS & Lucide Icons</li>
+                            <li>• Canvas / Charting Layouts</li>
+                            <li>• WebSocket Protocol Handler</li>
+                        </ul>
+                    </div>
+
+                    <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-5">
+                        <div class="text-cyan-400 font-mono text-sm font-bold mb-3 flex items-center gap-2">
+                            <span>Backend Engine</span>
+                        </div>
+                        <ul class="space-y-2 text-xs text-zinc-400 font-mono">
+                            <li>• Python 3.12 (Debian Slim)</li>
+                            <li>• FastAPI & Uvicorn ASGI</li>
+                            <li>• Pydantic V2 Type Models</li>
+                            <li>• AsyncIO Task Structures</li>
+                            <li>• Pytest Validation Suites</li>
+                        </ul>
+                    </div>
+
+                    <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-5">
+                        <div class="text-amber-400 font-mono text-sm font-bold mb-3 flex items-center gap-2">
+                            <span>Persistence Design</span>
+                        </div>
+                        <ul class="space-y-2 text-xs text-zinc-400 font-mono">
+                            <li>• SQLite 3 (Local Development)</li>
+                            <li>• PostgreSQL 16 (Cloud Design)</li>
+                            <li>• SQLAlchemy 2.0 ORM Mappings</li>
+                            <li>• Write-Ahead Logging Design</li>
+                            <li>• Migration Protocol Scripts</li>
+                        </ul>
+                    </div>
+
+                    <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-5">
+                        <div class="text-purple-400 font-mono text-sm font-bold mb-3 flex items-center gap-2">
+                            <span>Deployment Architecture</span>
+                        </div>
+                        <ul class="space-y-2 text-xs text-zinc-400 font-mono">
+                            <li>• Multi-Stage Dockerfile</li>
+                            <li>• Docker Compose Manifests</li>
+                            <li>• Caddy v2 Reverse Proxy</li>
+                            <li>• Internal Network Isolation</li>
+                            <li>• Low-Latency Architecture</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Development Phases & Roadmap Section -->
+        <section id="phases" class="py-16 md:py-20 border-b border-zinc-800">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="text-xs font-mono text-emerald-400 uppercase tracking-widest mb-2">// ENGINEERING PROGRESSION</div>
+                <h2 class="text-3xl font-extrabold text-white tracking-tight">Development Phases & Milestones</h2>
+                <p class="mt-3 text-zinc-400 max-w-2xl text-sm leading-relaxed">
+                    Summary of the engineering phases completed during the development of NEXTRADE AI.
+                </p>
+
+                <div class="mt-10 space-y-4 max-w-4xl font-mono text-xs">
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phases 00–12</span>
+                        <span class="text-zinc-400">Core Quant Framework: Options payoff formulas, technical indicator pipelines, and simulated paper execution.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phase 13</span>
+                        <span class="text-zinc-400">Deterministic Risk Engine: Circuit breaker policies, maximum daily drawdown caps, and emergency stop mechanisms.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phases 14–20</span>
+                        <span class="text-zinc-400">Multi-Signal Intelligence: Backtesting suite, database backup/recovery validation, and operational acceptance checks.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phase 21</span>
+                        <span class="text-zinc-400">NIFTY 50 Exclusivity: Workstation layout refined strictly for NIFTY 50 CE and PE option contracts.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phase 22</span>
+                        <span class="text-zinc-400">Trade Provenance Audit: Quarantined 111 test-fixture records and implemented data provenance isolation.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phases 23–25</span>
+                        <span class="text-zinc-400">Market Data Readiness: Provider interface design, stale data handling specifications, and deployment hardening.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-done">COMPLETED</span>
+                        <span class="text-white font-bold w-24">Phase 26</span>
+                        <span class="text-zinc-400">Hybrid Cloud Architecture: Architecture design for 24/7 background availability, PostgreSQL migration plan, and Docker specs.</span>
+                    </div>
+
+                    <div class="phase-row">
+                        <span class="phase-badge phase-badge-active">CURRENT</span>
+                        <span class="text-white font-bold w-24">Phases 27–28</span>
+                        <span class="text-zinc-400">Public Showcase Export: Public repository sanitization, zero-secret security audit, and read-only static demonstration export.</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Safety & Institutional Governance Section -->
+        <section id="safety" class="py-16 md:py-20 border-b border-zinc-800 bg-zinc-950/60">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="text-xs font-mono text-crimson-400 uppercase tracking-widest mb-2">// GOVERNANCE & INTEGRITY</div>
+                <h2 class="text-3xl font-extrabold text-white tracking-tight">Safety Architecture & Boundaries</h2>
+
+                <div class="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="p-6 rounded-xl bg-zinc-900/40 border border-zinc-800">
+                        <div class="text-crimson-400 font-bold text-sm mb-2 font-mono">[HARD-LOCKED PAPER GATES]</div>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            <code>PAPER_TRADING_ONLY=true</code> and <code>LIVE_TRADING_ENABLED=false</code> are locked in software configuration. The system design strictly disallows real-money broker order placement.
+                        </p>
+                    </div>
+
+                    <div class="p-6 rounded-xl bg-zinc-900/40 border border-zinc-800">
+                        <div class="text-amber-400 font-bold text-sm mb-2 font-mono">[STALE-FEED ABORT SPEC]</div>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            The software specification requires feed freshness checks: if incoming ticks exceed 5.0s age, automated evaluation cycles halt with status <code>WAITING_FOR_VERIFIED_LIVE_DATA</code>.
+                        </p>
+                    </div>
+
+                    <div class="p-6 rounded-xl bg-zinc-900/40 border border-zinc-800">
+                        <div class="text-emerald-400 font-bold text-sm mb-2 font-mono">[PROVENANCE ISOLATION]</div>
+                        <p class="text-zinc-400 text-xs leading-relaxed">
+                            Test fixtures and mock records are tagged with <code>data_provenance = 'TEST_FIXTURE'</code>, ensuring simulated performance metrics remain clearly separated from unverified data.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-zinc-950 border-t border-zinc-800 py-12 text-xs font-mono text-zinc-500">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div>
+                <span class="text-zinc-300 font-bold">NEXTRADE AI</span> • Read-Only Software Architecture Demonstration
+            </div>
+            <div class="text-center md:text-right text-[11px]">
+                Static educational and research export. No live trading, broker account connections, or order execution.
+            </div>
+        </div>
+    </footer>
+
 </body>
 </html>
