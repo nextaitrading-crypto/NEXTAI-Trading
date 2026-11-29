@@ -17,3 +17,15 @@ build/
 .pytest_cache/
 .coverage
 .DS_Store
+
+# Backups and Logs
+*.bak
+*.backup
+*.log
+
+# Credentials and Keys
+*.pem
+*.key
+*.cert
+*.pfx
+secrets.*

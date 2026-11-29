@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-background text-terminal-text font-sans;
+  }
+}
+
+/* Custom scrollbars for high data density terminal */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0F17;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #24324D;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3B82F6;
+}
+
+/* Institutional grid glow effect */
+.grid-terminal-bg {
+  background-image: linear-gradient(to right, rgba(36, 50, 77, 0.15) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(36, 50, 77, 0.15) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
