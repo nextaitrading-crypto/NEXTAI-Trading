@@ -1,8 +1,9 @@
 import React from 'react';
 import {
-  ShieldAlert, Activity, Bell, Cpu, RefreshCw, Power, Lock, CheckCircle2, AlertTriangle, Layers
+  ShieldAlert, Activity, Bell, Cpu, RefreshCw, Power, Lock, CheckCircle2, AlertTriangle, Layers, LogOut
 } from 'lucide-react';
 import { RiskStatus, WorkstationDashboardSummary, WorkstationSystemHealth } from '../../types';
+import { AuthSessionState } from '../../services/authSession';
 
 interface TopNavbarProps {
   summary?: WorkstationDashboardSummary | null;
@@ -10,6 +11,8 @@ interface TopNavbarProps {
   riskStatus?: RiskStatus | null;
   feedStatusBadge?: string;
   unreadAlertCount?: number;
+  authSession?: AuthSessionState | null;
+  onLogout?: () => void;
   onOpenKillSwitch: () => void;
   onOpenNotifications: () => void;
   onNavigateToHealth: () => void;
@@ -23,6 +26,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   riskStatus,
   feedStatusBadge = 'NOT_CONFIGURED',
   unreadAlertCount = 0,
+  authSession,
+  onLogout,
   onOpenKillSwitch,
   onOpenNotifications,
   onNavigateToHealth,
@@ -201,6 +206,19 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           <Lock className="w-3 h-3 text-emerald-400" />
           <span>PAPER TRADING ONLY</span>
         </div>
+
+        {/* Session & Logout Control */}
+        {authSession && onLogout && (
+          <button
+            onClick={onLogout}
+            title={`Signed in as ${authSession.userLabel} (${authSession.mode}). Click to sign out.`}
+            className="flex items-center space-x-1 px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-lg text-xs font-mono transition shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden 2xl:inline text-cyan-300 max-w-[90px] truncate">{authSession.userLabel}</span>
+            <span className="hidden sm:inline">LOGOUT</span>
+          </button>
+        )}
 
         {/* EMERGENCY KILL SWITCH */}
         <button

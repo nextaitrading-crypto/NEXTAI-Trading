@@ -13,6 +13,14 @@ import {
 } from './types';
 import { api } from './services/api';
 import { marketWsService, StreamStatus } from './services/websocket';
+import {
+  AuthSessionState,
+  getActiveSession,
+  isSessionExpired,
+  logoutSession,
+  restoreOrInitializeSession,
+} from './services/authSession';
+import { LoginScreen } from './features/auth/LoginScreen';
 
 // 11 Core Navigation Features
 import { DashboardPage } from './features/dashboard/DashboardPage';
@@ -64,14 +72,90 @@ export const App: React.FC = () => {
   const [paperPositions, setPaperPositions] = useState<PaperPosition[]>([]);
   const [paperOrders, setPaperOrders] = useState<PaperOrder[]>([]);
 
+  // Authentication & Session Gate State
+  const [authSession, setAuthSession] = useState<AuthSessionState | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
   // UI state
   const [isKillSwitchOpen, setIsKillSwitchOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Initial & Recurring Data Fetch
+  const resetSensitiveState = () => {
+    setWorkstationSummary(null);
+    setSystemHealth(null);
+    setNotifications([]);
+    setPortfolio(null);
+    setActiveQuote(null);
+    setCandles([]);
+    setTechnical(null);
+    setDecisions([]);
+    setNews([]);
+    setAgents([]);
+    setAgentLogs([]);
+    setPositions([]);
+    setOrders([]);
+    setJournal([]);
+    setRiskStatus(null);
+    setBacktestHistory([]);
+    setPaperPortfolio(null);
+    setPaperPositions([]);
+    setPaperOrders([]);
+    setIsKillSwitchOpen(false);
+    setActivePage('dashboard');
+  };
+
+  const handleLogout = (notice?: string) => {
+    logoutSession();
+    marketWsService.disconnect();
+    resetSensitiveState();
+    setAuthSession(null);
+    setSessionNotice(notice || 'You have been signed out securely.');
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    const initAuth = async () => {
+      try {
+        const session = await restoreOrInitializeSession();
+        if (mounted) {
+          setAuthSession(session);
+        }
+      } finally {
+        if (mounted) {
+          setAuthChecking(false);
+        }
+      }
+    };
+    initAuth();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Periodic session expiration check
+  useEffect(() => {
+    if (!authSession) return;
+
+    const checkExpiry = () => {
+      if (!getActiveSession()) {
+        const expired = isSessionExpired();
+        handleLogout(expired ? 'Session expired after 30 minutes. Please sign in again.' : 'Session ended. Please sign in.');
+      }
+    };
+
+    const timer = setInterval(checkExpiry, 15000);
+    window.addEventListener('focus', checkExpiry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', checkExpiry);
+    };
+  }, [authSession]);
+
+  // Initial & Recurring Data Fetch (only when authenticated)
   const loadInitialData = async () => {
+    if (!getActiveSession()) return;
     try {
-      await api.initializeAuthSession();
       const [
         dashData, healthData, notifData,
         portData, qData, cData, techData,
@@ -136,18 +220,21 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!authSession?.authenticated) return;
     loadInitialData();
     const interval = setInterval(loadInitialData, 12000); // 12s polling interval
     return () => clearInterval(interval);
-  }, [timeframe]);
+  }, [timeframe, authSession]);
 
   const handleManualRefresh = () => {
+    if (!authSession?.authenticated) return;
     setIsRefreshing(true);
     loadInitialData();
   };
 
-  // WebSocket Live Stream connection
+  // WebSocket Live Stream connection (only when authenticated)
   useEffect(() => {
+    if (!authSession?.authenticated) return;
     marketWsService.connect();
 
     const unsubTicks = marketWsService.addTickListener((payload) => {
@@ -168,7 +255,7 @@ export const App: React.FC = () => {
       unsubStatus();
       marketWsService.disconnect();
     };
-  }, []);
+  }, [authSession]);
 
   const handleToggleKillSwitch = async (active: boolean, reason: string) => {
     await api.toggleKillSwitch(active, reason);
@@ -179,6 +266,26 @@ export const App: React.FC = () => {
 
   const unreadAlerts = notifications.filter(n => !n.is_read).length;
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen w-screen bg-slate-950 text-slate-300 flex items-center justify-center font-mono text-xs">
+        Verifying session security...
+      </div>
+    );
+  }
+
+  if (!authSession?.authenticated) {
+    return (
+      <LoginScreen
+        sessionNotice={sessionNotice}
+        onAuthenticated={(session) => {
+          setSessionNotice(null);
+          setAuthSession(session);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans">
       {/* 1. TOP HEADER */}
@@ -188,6 +295,8 @@ export const App: React.FC = () => {
         riskStatus={riskStatus}
         feedStatusBadge={feedStatusBadge}
         unreadAlertCount={unreadAlerts}
+        authSession={authSession}
+        onLogout={() => handleLogout('You have been signed out securely.')}
         onOpenKillSwitch={() => setIsKillSwitchOpen(true)}
         onOpenNotifications={() => setActivePage('notifications')}
         onNavigateToHealth={() => setActivePage('system_health')}

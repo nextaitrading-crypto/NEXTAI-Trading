@@ -101,6 +101,16 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ token }),
   }),
+  login: (payload: { identifier: string; password: string }) => fetchJson<any>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }),
+  register: (payload: { username: string; email: string; password: string }) => fetchJson<any>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }),
+  getCurrentUser: () => fetchJson<any>('/auth/me'),
+  logoutServer: () => fetchJson<any>('/auth/logout', { method: 'POST' }),
   initializeAuthSession,
 
   // Market Data
