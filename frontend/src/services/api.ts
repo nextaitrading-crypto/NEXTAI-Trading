@@ -68,6 +68,13 @@ export const initializeAuthSession = async (): Promise<string | null> => {
   return null;
 };
 
+export class AuthExpiredError extends Error {
+  constructor(message = 'Session expired or unauthorized') {
+    super(message);
+    this.name = 'AuthExpiredError';
+  }
+}
+
 async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${BASE_URL}${endpoint}`;
   const token = getAuthToken();
@@ -89,6 +96,9 @@ async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T>
       const err = await response.json();
       errorDetail = err.detail || err.message || errorDetail;
     } catch (_) {}
+    if (response.status === 401) {
+      throw new AuthExpiredError(errorDetail);
+    }
     throw new Error(errorDetail);
   }
   return response.json();
@@ -112,6 +122,8 @@ export const api = {
   getCurrentUser: () => fetchJson<any>('/auth/me'),
   logoutServer: () => fetchJson<any>('/auth/logout', { method: 'POST' }),
   initializeAuthSession,
+  getDashboardSnapshot: (timeframe = '15m') =>
+    fetchJson<any>(`/dashboard/snapshot?timeframe=${encodeURIComponent(timeframe)}`),
 
   // Market Data
   getIndices: () => fetchJson<IndexData[]>('/market/indices'),

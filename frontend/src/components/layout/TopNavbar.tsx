@@ -4,12 +4,18 @@ import {
 } from 'lucide-react';
 import { RiskStatus, WorkstationDashboardSummary, WorkstationSystemHealth } from '../../types';
 import { AuthSessionState } from '../../services/authSession';
+import { SyncConnectionState } from '../../services/dashboardDataService';
 
 interface TopNavbarProps {
   summary?: WorkstationDashboardSummary | null;
   systemHealth?: WorkstationSystemHealth | null;
   riskStatus?: RiskStatus | null;
   feedStatusBadge?: string;
+  syncState?: SyncConnectionState;
+  reconnectAttempt?: number;
+  lastUpdatedIso?: string;
+  dataProvenance?: string;
+  syncError?: string | null;
   unreadAlertCount?: number;
   authSession?: AuthSessionState | null;
   onLogout?: () => void;
@@ -25,6 +31,11 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   systemHealth,
   riskStatus,
   feedStatusBadge = 'NOT_CONFIGURED',
+  syncState = 'CONNECTED',
+  reconnectAttempt = 0,
+  lastUpdatedIso,
+  dataProvenance = 'ILLUSTRATIVE_SAMPLE_DATA',
+  syncError = null,
   unreadAlertCount = 0,
   authSession,
   onLogout,
@@ -39,10 +50,11 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   const pctChange = summary?.spot_pct_change ?? 0.0;
   const isUp = pctChange >= 0;
 
-  const marketStatus = summary?.market_session_status || 'CLOSED';
-  const lastUpdated = summary?.last_updated_timestamp
-    ? new Date(summary.last_updated_timestamp).toLocaleTimeString('en-IN', { hour12: false }) + ' IST'
-    : 'LIVE';
+  const marketStatus = summary?.market_session_status || 'SIMULATION';
+  const effectiveTs = lastUpdatedIso || summary?.last_updated_timestamp;
+  const lastUpdated = effectiveTs
+    ? new Date(effectiveTs).toLocaleTimeString('en-IN', { hour12: false }) + ' IST'
+    : 'SYNCING';
 
   // Overall system health indicator
   const healthStatus = systemHealth?.overall_health || 'HEALTHY';
@@ -100,57 +112,38 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         </div>
       </div>
 
-      {/* 2. CENTER: Market Status & Transparent Data Source Badge */}
-      <div className="hidden lg:flex items-center space-x-3 text-xs font-mono">
-        {/* 1. Market Session Status */}
-        <div className="flex items-center space-x-2 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-md">
-          <span className={`w-2 h-2 rounded-full ${
-            marketStatus === 'OPEN' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-          }`} />
-          <span className="text-slate-400 text-[11px]">MARKET:</span>
-          <span className="font-bold text-white text-[11px]">{marketStatus}</span>
+      {/* 2. CENTER: Live Simulation, Connection & Provenance Badges */}
+      <div className="hidden lg:flex items-center space-x-1.5 text-[10px] font-mono">
+        {/* 1. LIVE SIMULATION Badge */}
+        <div className="flex items-center space-x-1 bg-cyan-950/50 border border-cyan-500/40 px-2 py-0.5 rounded-md shrink-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+          <span className="font-bold text-cyan-300">LIVE SIMULATION</span>
         </div>
 
-        {/* 2. Upstox Authentication Badge */}
-        <div className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-md border text-[11px] font-bold tracking-wide uppercase ${
-          upstoxAuthState === 'UPSTOX AUTHENTICATED'
+        {/* 2. Sync Connection & Reconnect Status */}
+        <div className={`flex items-center space-x-1 px-2 py-0.5 rounded-md border font-bold tracking-wide uppercase shrink-0 ${
+          syncState === 'CONNECTED'
             ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/40'
-            : upstoxAuthState === 'AUTHENTICATION_FAILED'
-            ? 'bg-rose-950/60 text-rose-400 border-rose-500/40'
-            : 'bg-amber-950/60 text-amber-400 border-amber-500/40'
+            : syncState === 'RECONNECTING'
+            ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
+            : 'bg-slate-900 text-slate-300 border-slate-700'
         }`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${
-            upstoxAuthState === 'UPSTOX AUTHENTICATED' ? 'bg-emerald-400' : 'bg-amber-400'
-          }`} />
-          <span>{upstoxAuthState}</span>
-        </div>
-
-        {/* 3. WebSocket Connection Status */}
-        <div className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-md border text-[11px] font-bold tracking-wide uppercase ${
-          wsConnectionState === 'CONNECTED'
-            ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/40'
-            : 'bg-slate-900 text-slate-400 border-slate-800'
-        }`}>
-          <span className="text-slate-500">CONNECTION:</span>
-          <span className={wsConnectionState === 'CONNECTED' ? 'text-emerald-400' : 'text-slate-300'}>
-            {wsConnectionState}
+          <span className="text-slate-400 hidden xl:inline">SYNC:</span>
+          <span>
+            {syncState === 'RECONNECTING' ? `RECONNECTING (#${reconnectAttempt})` : syncState}
           </span>
         </div>
 
-        {/* 4. Data Source Badge */}
-        <div className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-md border text-[11px] font-bold tracking-wide uppercase ${
-          dataSource === 'UPSTOX'
-            ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/40'
-            : 'bg-amber-950/60 text-amber-400 border-amber-500/40'
-        }`}>
-          <span className="text-slate-500">DATA SOURCE:</span>
-          <span>{dataSource === 'UPSTOX' ? 'UPSTOX' : 'WAITING FOR VERIFIED LIVE DATA'}</span>
+        {/* 3. Data Provenance Badge */}
+        <div className="flex items-center space-x-1 px-2 py-0.5 rounded-md border font-bold tracking-wide uppercase bg-amber-950/60 text-amber-300 border-amber-500/40 shrink-0">
+          <span className="text-slate-400 hidden 2xl:inline">DATA:</span>
+          <span>{dataProvenance}</span>
         </div>
 
-        {/* 5. Last Updated Timestamp */}
-        <div className="text-[10px] text-slate-500 flex items-center space-x-1">
-          <span>UPDATED:</span>
-          <span className="text-slate-400 font-semibold">{lastUpdated}</span>
+        {/* 4. Last Updated Timestamp */}
+        <div className="text-[10px] text-slate-400 flex items-center space-x-1 shrink-0">
+          <span className="hidden 2xl:inline">UPDATED:</span>
+          <span className="text-slate-200 font-semibold">{lastUpdated}</span>
         </div>
       </div>
 
@@ -179,8 +172,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             healthStatus === 'DEGRADED' ? 'text-amber-400' : 'text-rose-400'
           }`} />
           <span className="text-[11px] font-semibold text-slate-300 hidden md:inline">SYSTEM:</span>
-          <span className={`text-[10px] font-bold uppercase ${
-            healthStatus === 'HEALTHY' ? 'text-emerald-400' :
+          <span className={`text-[10px] font-bold uppercase max-w-[110px] truncate ${
+            healthStatus === 'HEALTHY' || healthStatus.startsWith('OPTIMAL') ? 'text-emerald-400' :
             healthStatus === 'DEGRADED' ? 'text-amber-400' : 'text-rose-400'
           }`}>
             {healthStatus}
@@ -202,7 +195,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         </button>
 
         {/* Safety Lock Label */}
-        <div className="hidden xl:flex items-center space-x-1 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-400">
+        <div className="hidden 2xl:flex items-center space-x-1 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-400">
           <Lock className="w-3 h-3 text-emerald-400" />
           <span>PAPER TRADING ONLY</span>
         </div>

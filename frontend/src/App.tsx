@@ -12,7 +12,6 @@ import {
   WorkstationDashboardSummary, WorkstationSystemHealth, WorkstationNotification
 } from './types';
 import { api } from './services/api';
-import { marketWsService, StreamStatus } from './services/websocket';
 import {
   AuthSessionState,
   getActiveSession,
@@ -20,6 +19,7 @@ import {
   logoutSession,
   restoreOrInitializeSession,
 } from './services/authSession';
+import { dashboardDataService, SynchronizedDashboardSnapshot } from './services/dashboardDataService';
 import { LoginScreen } from './features/auth/LoginScreen';
 
 // 11 Core Navigation Features
@@ -76,6 +76,9 @@ export const App: React.FC = () => {
   const [authSession, setAuthSession] = useState<AuthSessionState | null>(null);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [syncSnapshot, setSyncSnapshot] = useState<SynchronizedDashboardSnapshot>(() =>
+    dashboardDataService.getSnapshot()
+  );
 
   // UI state
   const [isKillSwitchOpen, setIsKillSwitchOpen] = useState(false);
@@ -106,8 +109,9 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = (notice?: string) => {
+    dashboardDataService.stop();
+    dashboardDataService.broadcastLogout();
     logoutSession();
-    marketWsService.disconnect();
     resetSensitiveState();
     setAuthSession(null);
     setSessionNotice(notice || 'You have been signed out securely.');
@@ -152,110 +156,63 @@ export const App: React.FC = () => {
     };
   }, [authSession]);
 
-  // Initial & Recurring Data Fetch (only when authenticated)
-  const loadInitialData = async () => {
-    if (!getActiveSession()) return;
-    try {
-      const [
-        dashData, healthData, notifData,
-        portData, qData, cData, techData,
-        decData, newsData, agData, logData, posData,
-        ordData, jrnData, rskData, btData,
-        paperPortData, paperPosData, paperOrdData
-      ] = await Promise.allSettled([
-        api.getWorkstationDashboard(),
-        api.getWorkstationHealth(),
-        api.getWorkstationNotifications(undefined, undefined, false, 20),
-        api.getPortfolio(),
-        api.getQuote('NIFTY'),
-        api.getCandles('NIFTY', timeframe, 150),
-        api.getTechnicalSummary('NIFTY', timeframe),
-        api.getLatestDecisions(),
-        api.getNewsFeed(15),
-        api.getAgentsStatus(),
-        api.getAgentsLogs(),
-        api.getPositions(),
-        api.getOrders(),
-        api.getJournal(),
-        api.getRiskStatus(),
-        api.getBacktestHistory(),
-        api.getPaperPortfolio(),
-        api.getPaperPositions('ALL'),
-        api.getPaperOrders(50),
-      ]);
+  // Subscribe to centralized DashboardDataService (single-request sync, multi-tab sync, visibility pause, backoff reconnect)
+  useEffect(() => {
+    const unsubSnapshot = dashboardDataService.subscribe((snap) => {
+      setSyncSnapshot(snap);
+      setWorkstationSummary(snap.workstationSummary);
+      setSystemHealth(snap.systemHealth);
+      setActiveQuote(snap.quote);
+      setCandles(snap.candles);
+      setTechnical(snap.technical);
+      setPaperPortfolio(snap.paperPortfolio);
+      setPaperPositions(snap.paperPositions);
+      setPaperOrders(snap.paperOrders);
+      setAgents(snap.agents);
+      setDecisions(snap.decisions);
+      setRiskStatus(snap.riskStatus);
+      setNotifications(snap.notifications);
+      setFeedStatusBadge(snap.connectionState);
+      setIsRefreshing(snap.isLoading);
+    });
 
-      if (dashData.status === 'fulfilled') setWorkstationSummary(dashData.value);
-      if (healthData.status === 'fulfilled') setSystemHealth(healthData.value);
-      if (notifData.status === 'fulfilled') setNotifications(notifData.value);
-      if (portData.status === 'fulfilled') setPortfolio(portData.value);
-      if (qData.status === 'fulfilled') setActiveQuote(qData.value);
-      if (cData.status === 'fulfilled') setCandles(cData.value);
-      if (techData.status === 'fulfilled') setTechnical(techData.value);
-      if (decData.status === 'fulfilled') setDecisions(decData.value);
-      if (newsData.status === 'fulfilled') setNews(newsData.value);
-      if (agData.status === 'fulfilled') setAgents(agData.value);
-      if (logData.status === 'fulfilled') setAgentLogs(logData.value);
-      if (posData.status === 'fulfilled') setPositions(posData.value);
-      if (ordData.status === 'fulfilled') setOrders(ordData.value);
-      if (jrnData.status === 'fulfilled') setJournal(jrnData.value);
-      if (rskData.status === 'fulfilled') setRiskStatus(rskData.value);
-      if (btData.status === 'fulfilled') setBacktestHistory(btData.value);
-      if (paperPortData.status === 'fulfilled') setPaperPortfolio(paperPortData.value);
-      if (paperPosData.status === 'fulfilled') setPaperPositions(paperPosData.value);
-      if (paperOrdData.status === 'fulfilled') setPaperOrders(paperOrdData.value);
+    const unsubAuthExpired = dashboardDataService.onAuthExpired((reason) => {
+      handleLogout(reason);
+    });
 
-      // Safe standalone read-only fallbacks if backend is disconnected
-      if (paperPortData.status !== 'fulfilled') setPaperPortfolio(SAMPLE_PAPER_PORTFOLIO);
-      if (paperPosData.status !== 'fulfilled') setPaperPositions(SAMPLE_PAPER_POSITIONS);
-      if (paperOrdData.status !== 'fulfilled') setPaperOrders(SAMPLE_PAPER_ORDERS);
-      if (agData.status !== 'fulfilled') setAgents(SAMPLE_10_AGENTS);
-      if (decData.status !== 'fulfilled') setDecisions([SAMPLE_AI_DECISION]);
-      if (healthData.status !== 'fulfilled') setSystemHealth(SAMPLE_SYSTEM_HEALTH);
-      if (qData.status !== 'fulfilled') setActiveQuote(SAMPLE_QUOTE);
-    } catch (err) {
-      console.error('Workstation data load error:', err);
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
+    return () => {
+      unsubSnapshot();
+      unsubAuthExpired();
+    };
+  }, []);
 
   useEffect(() => {
-    if (!authSession?.authenticated) return;
-    loadInitialData();
-    const interval = setInterval(loadInitialData, 12000); // 12s polling interval
-    return () => clearInterval(interval);
+    if (!authSession?.authenticated) {
+      dashboardDataService.stop();
+      return;
+    }
+    dashboardDataService.start(authSession, timeframe);
+    return () => {
+      dashboardDataService.stop();
+    };
+  }, [authSession]);
+
+  useEffect(() => {
+    if (authSession?.authenticated) {
+      dashboardDataService.setTimeframe(timeframe);
+    }
   }, [timeframe, authSession]);
+
+  const loadInitialData = async () => {
+    if (!getActiveSession()) return;
+    await dashboardDataService.refreshNow();
+  };
 
   const handleManualRefresh = () => {
     if (!authSession?.authenticated) return;
     setIsRefreshing(true);
-    loadInitialData();
+    dashboardDataService.refreshNow();
   };
-
-  // WebSocket Live Stream connection (only when authenticated)
-  useEffect(() => {
-    if (!authSession?.authenticated) return;
-    marketWsService.connect();
-
-    const unsubTicks = marketWsService.addTickListener((payload) => {
-      if (payload.sample_quotes) {
-        const matching = payload.sample_quotes.find((q: any) => q && (q.symbol === 'NIFTY' || q.symbol === 'NIFTY 50'));
-        if (matching) {
-          setActiveQuote(matching);
-        }
-      }
-    });
-
-    const unsubStatus = marketWsService.addStatusListener((status) => {
-      setFeedStatusBadge(status);
-    });
-
-    return () => {
-      unsubTicks();
-      unsubStatus();
-      marketWsService.disconnect();
-    };
-  }, [authSession]);
 
   const handleToggleKillSwitch = async (active: boolean, reason: string) => {
     await api.toggleKillSwitch(active, reason);
@@ -294,6 +251,11 @@ export const App: React.FC = () => {
         systemHealth={systemHealth}
         riskStatus={riskStatus}
         feedStatusBadge={feedStatusBadge}
+        syncState={syncSnapshot.connectionState}
+        reconnectAttempt={syncSnapshot.reconnectAttempt}
+        lastUpdatedIso={syncSnapshot.snapshotTimestamp}
+        dataProvenance={syncSnapshot.dataProvenance}
+        syncError={syncSnapshot.lastError}
         unreadAlertCount={unreadAlerts}
         authSession={authSession}
         onLogout={() => handleLogout('You have been signed out securely.')}
@@ -303,6 +265,39 @@ export const App: React.FC = () => {
         onRefreshData={handleManualRefresh}
         isRefreshing={isRefreshing}
       />
+
+      {/* Mobile-Responsive Simulation & Reconnect Status Strip */}
+      <div className="lg:hidden bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex items-center justify-between text-[10px] font-mono">
+        <div className="flex items-center space-x-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+          <span className="text-cyan-300 font-bold">LIVE SIMULATION</span>
+          <span className="text-amber-300">({syncSnapshot.dataProvenance})</span>
+        </div>
+        <div className="flex items-center space-x-2">
+          <span className={syncSnapshot.connectionState === 'CONNECTED' ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+            {syncSnapshot.connectionState === 'RECONNECTING'
+              ? `RECONNECTING (#${syncSnapshot.reconnectAttempt})`
+              : syncSnapshot.connectionState}
+          </span>
+          <span className="text-slate-400">
+            {new Date(syncSnapshot.snapshotTimestamp).toLocaleTimeString('en-IN', { hour12: false })}
+          </span>
+        </div>
+      </div>
+
+      {syncSnapshot.lastError && (
+        <div className="bg-amber-950/60 border-b border-amber-500/40 px-4 py-1.5 text-xs font-mono text-amber-200 flex items-center justify-between">
+          <span>
+            Connection interrupted ({syncSnapshot.lastError}). Automatic reconnect attempt #{syncSnapshot.reconnectAttempt} active...
+          </span>
+          <button
+            onClick={handleManualRefresh}
+            className="underline text-cyan-300 hover:text-cyan-200 ml-3 shrink-0"
+          >
+            Retry Now
+          </button>
+        </div>
+      )}
 
       {/* 2. DEDICATED NIFTY 50 OPTIONS TICKER */}
       <MarketTicker
