@@ -5,10 +5,12 @@ import {
 import { RiskStatus, WorkstationDashboardSummary, WorkstationSystemHealth } from '../../types';
 import { AuthSessionState } from '../../services/authSession';
 import { SyncConnectionState } from '../../services/dashboardDataService';
+import { HealthMonitorSnapshot } from '../../services/healthMonitorService';
 
 interface TopNavbarProps {
   summary?: WorkstationDashboardSummary | null;
   systemHealth?: WorkstationSystemHealth | null;
+  healthMonitor?: HealthMonitorSnapshot | null;
   riskStatus?: RiskStatus | null;
   feedStatusBadge?: string;
   syncState?: SyncConnectionState;
@@ -29,6 +31,7 @@ interface TopNavbarProps {
 export const TopNavbar: React.FC<TopNavbarProps> = ({
   summary,
   systemHealth,
+  healthMonitor,
   riskStatus,
   feedStatusBadge = 'NOT_CONFIGURED',
   syncState = 'CONNECTED',
@@ -56,8 +59,17 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
     ? new Date(effectiveTs).toLocaleTimeString('en-IN', { hour12: false }) + ' IST'
     : 'SYNCING';
 
-  // Overall system health indicator
-  const healthStatus = systemHealth?.overall_health || 'HEALTHY';
+  // Overall system health indicator (prefer live healthMonitor probe when available)
+  const healthStatus = healthMonitor?.status || systemHealth?.overall_health || 'OFFLINE';
+  const healthLatencyLabel =
+    typeof healthMonitor?.latencyMs === 'number' ? `${healthMonitor.latencyMs}ms` : '';
+  const healthTooltip = healthMonitor
+    ? `Backend: ${healthMonitor.status} | DB: ${healthMonitor.databaseStatus}${
+        healthMonitor.lastSuccessTimestamp
+          ? ` | Last OK: ${new Date(healthMonitor.lastSuccessTimestamp).toLocaleTimeString('en-IN', { hour12: false })}`
+          : ''
+      }`
+    : 'Open System Health & Subsystems';
 
   // Phase 23 Upstox Authentication & Live Data Verification Status
   const isUpstoxLive = summary?.upstox_auth_state === 'UPSTOX AUTHENTICATED' && summary?.data_source === 'UPSTOX' && summary?.data_freshness_status === 'LIVE';
@@ -164,19 +176,19 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         {/* System Health Badge Button */}
         <button
           onClick={onNavigateToHealth}
-          title="Open System Health & Subsystems"
-          className="flex items-center space-x-1.5 px-2.5 py-1 bg-slate-900 hover:bg-slate-850 border border-slate-800 rounded-lg text-xs font-mono transition"
+          title={healthTooltip}
+          className="flex items-center space-x-1.5 px-2.5 py-1 bg-slate-900 hover:bg-slate-850 border border-slate-800 rounded-lg text-xs font-mono transition shrink-0"
         >
           <Activity className={`w-3.5 h-3.5 ${
-            healthStatus === 'HEALTHY' ? 'text-emerald-400' :
+            healthStatus === 'ONLINE' || healthStatus === 'HEALTHY' || healthStatus.startsWith('OPTIMAL') ? 'text-emerald-400' :
             healthStatus === 'DEGRADED' ? 'text-amber-400' : 'text-rose-400'
           }`} />
-          <span className="text-[11px] font-semibold text-slate-300 hidden md:inline">SYSTEM:</span>
+          <span className="text-[11px] font-semibold text-slate-300 hidden 2xl:inline">SYSTEM:</span>
           <span className={`text-[10px] font-bold uppercase max-w-[110px] truncate ${
-            healthStatus === 'HEALTHY' || healthStatus.startsWith('OPTIMAL') ? 'text-emerald-400' :
+            healthStatus === 'ONLINE' || healthStatus === 'HEALTHY' || healthStatus.startsWith('OPTIMAL') ? 'text-emerald-400' :
             healthStatus === 'DEGRADED' ? 'text-amber-400' : 'text-rose-400'
           }`}>
-            {healthStatus}
+            {healthStatus}{healthLatencyLabel ? ` (${healthLatencyLabel})` : ''}
           </span>
         </button>
 

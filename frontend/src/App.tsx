@@ -20,6 +20,7 @@ import {
   restoreOrInitializeSession,
 } from './services/authSession';
 import { dashboardDataService, SynchronizedDashboardSnapshot } from './services/dashboardDataService';
+import { healthMonitorService, HealthMonitorSnapshot } from './services/healthMonitorService';
 import { LoginScreen } from './features/auth/LoginScreen';
 
 // 11 Core Navigation Features
@@ -79,10 +80,14 @@ export const App: React.FC = () => {
   const [syncSnapshot, setSyncSnapshot] = useState<SynchronizedDashboardSnapshot>(() =>
     dashboardDataService.getSnapshot()
   );
+  const [healthMonitor, setHealthMonitor] = useState<HealthMonitorSnapshot>(() =>
+    healthMonitorService.getSnapshot()
+  );
 
   // UI state
   const [isKillSwitchOpen, setIsKillSwitchOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
 
   const resetSensitiveState = () => {
     setWorkstationSummary(null);
@@ -109,6 +114,7 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = (notice?: string) => {
+    healthMonitorService.stop();
     dashboardDataService.stop();
     dashboardDataService.broadcastLogout();
     logoutSession();
@@ -150,9 +156,16 @@ export const App: React.FC = () => {
 
     const timer = setInterval(checkExpiry, 15000);
     window.addEventListener('focus', checkExpiry);
+    const onStorageSync = (e: StorageEvent) => {
+      if (e.key === 'nextrade_auth_token' && e.newValue === null && authSession.mode !== 'read_only_demo') {
+        handleLogout('Signed out from another tab.');
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', checkExpiry);
+      window.removeEventListener('storage', onStorageSync);
     };
   }, [authSession]);
 
@@ -185,6 +198,19 @@ export const App: React.FC = () => {
       unsubAuthExpired();
     };
   }, []);
+
+  useEffect(() => {
+    const unsubHealth = healthMonitorService.subscribe(setHealthMonitor);
+    if (authSession?.authenticated) {
+      healthMonitorService.start();
+    } else {
+      healthMonitorService.stop();
+    }
+    return () => {
+      unsubHealth();
+      healthMonitorService.stop();
+    };
+  }, [authSession]);
 
   useEffect(() => {
     if (!authSession?.authenticated) {
@@ -249,6 +275,7 @@ export const App: React.FC = () => {
       <TopNavbar
         summary={workstationSummary}
         systemHealth={systemHealth}
+        healthMonitor={healthMonitor}
         riskStatus={riskStatus}
         feedStatusBadge={feedStatusBadge}
         syncState={syncSnapshot.connectionState}
@@ -267,7 +294,7 @@ export const App: React.FC = () => {
       />
 
       {/* Mobile-Responsive Simulation & Reconnect Status Strip */}
-      <div className="lg:hidden bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex items-center justify-between text-[10px] font-mono">
+      <div className="lg:hidden bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
         <div className="flex items-center space-x-2">
           <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
           <span className="text-cyan-300 font-bold">LIVE SIMULATION</span>
@@ -285,17 +312,28 @@ export const App: React.FC = () => {
         </div>
       </div>
 
-      {syncSnapshot.lastError && (
-        <div className="bg-amber-950/60 border-b border-amber-500/40 px-4 py-1.5 text-xs font-mono text-amber-200 flex items-center justify-between">
+      {syncSnapshot.lastError && dismissedError !== syncSnapshot.lastError && (
+        <div className="bg-amber-950/60 border-b border-amber-500/40 px-4 py-1.5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-2">
           <span>
-            Connection interrupted ({syncSnapshot.lastError}). Automatic reconnect attempt #{syncSnapshot.reconnectAttempt} active...
+            {syncSnapshot.lastError} (Reconnect attempt #{syncSnapshot.reconnectAttempt} — showing illustrative fallback)
           </span>
-          <button
-            onClick={handleManualRefresh}
-            className="underline text-cyan-300 hover:text-cyan-200 ml-3 shrink-0"
-          >
-            Retry Now
-          </button>
+          <div className="flex items-center space-x-3 shrink-0">
+            <button
+              onClick={() => {
+                setDismissedError(null);
+                handleManualRefresh();
+              }}
+              className="underline text-cyan-300 hover:text-cyan-200"
+            >
+              Retry Now
+            </button>
+            <button
+              onClick={() => setDismissedError(syncSnapshot.lastError)}
+              className="text-slate-400 hover:text-slate-200"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -318,7 +356,10 @@ export const App: React.FC = () => {
 
         {/* Center Content View */}
         <main className="flex-1 overflow-y-auto bg-slate-900/60">
-          <ErrorBoundary fallbackTitle="NIFTY Workstation View Error">
+          <ErrorBoundary
+            fallbackTitle="NIFTY Workstation View Error"
+            onReset={() => setActivePage('overview')}
+          >
             {/* 1. OVERVIEW (Flagship NIFTY 50 Options Workstation) */}
             {(activePage === 'dashboard' || activePage === 'overview') && (
               <DashboardPage
@@ -409,7 +450,10 @@ export const App: React.FC = () => {
 
             {/* 11. SYSTEM HEALTH (Subsystems, Providers & Telemetry) */}
             {(activePage === 'system_health' || activePage === 'providers') && (
-              <ProvidersPage />
+              <ProvidersPage
+                healthMonitor={healthMonitor}
+                onCheckHealthNow={() => healthMonitorService.checkNow()}
+              />
             )}
 
             {/* Additional Utility Views */}

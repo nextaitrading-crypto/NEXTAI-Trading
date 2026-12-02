@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
-import { Database, Lock, Unlock, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Database, Lock, Unlock, CheckCircle2, AlertTriangle, RefreshCw, Activity } from 'lucide-react';
 import { api } from '../../services/api';
+import { HealthMonitorSnapshot } from '../../services/healthMonitorService';
 
-export const ProvidersPage: React.FC = () => {
+interface ProvidersPageProps {
+  healthMonitor?: HealthMonitorSnapshot | null;
+  onCheckHealthNow?: () => void;
+}
+
+export const ProvidersPage: React.FC<ProvidersPageProps> = ({ healthMonitor, onCheckHealthNow }) => {
   const [activeProvider, setActiveProvider] = useState('synthetic');
   const [liveGateLocked, setLiveGateLocked] = useState(true);
   const [tokenInput, setTokenInput] = useState('');
@@ -78,6 +84,81 @@ export const ProvidersPage: React.FC = () => {
       {message && (
         <div className="p-3 bg-brand/10 border border-brand/30 rounded text-xs font-mono text-brand">
           {message}
+        </div>
+      )}
+
+      {healthMonitor && (
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-4 space-y-3 font-mono text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+            <div className="flex items-center space-x-2">
+              <Activity className={`w-4 h-4 ${
+                healthMonitor.status === 'ONLINE' ? 'text-emerald-400' :
+                healthMonitor.status === 'DEGRADED' ? 'text-amber-400' : 'text-rose-400'
+              }`} />
+              <span className="font-bold text-sm text-white">PRODUCTION HEALTH & POSTGRESQL MONITOR</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <span className={`px-2 py-0.5 rounded font-bold border ${
+                healthMonitor.status === 'ONLINE'
+                  ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/40'
+                  : healthMonitor.status === 'DEGRADED'
+                  ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
+                  : 'bg-rose-950/60 text-rose-400 border-rose-500/40'
+              }`}>
+                {healthMonitor.status}
+              </span>
+              {onCheckHealthNow && (
+                <button
+                  onClick={onCheckHealthNow}
+                  disabled={healthMonitor.isChecking}
+                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-200 flex items-center space-x-1 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${healthMonitor.isChecking ? 'animate-spin' : ''}`} />
+                  <span>Check Now</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-slate-950 border border-slate-800 rounded p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">API Response & Latency</div>
+              <div className="text-sm font-bold text-white mt-0.5">
+                {healthMonitor.httpStatus ? `HTTP ${healthMonitor.httpStatus}` : 'UNREACHABLE'}{' '}
+                <span className="text-cyan-400">
+                  {healthMonitor.latencyMs !== null ? `(${healthMonitor.latencyMs} ms)` : ''}
+                </span>
+              </div>
+            </div>
+            <div className="bg-slate-950 border border-slate-800 rounded p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">PostgreSQL Connectivity</div>
+              <div className={`text-sm font-bold mt-0.5 ${
+                healthMonitor.databaseStatus === 'CONNECTED' ? 'text-emerald-400' :
+                healthMonitor.databaseStatus === 'DISCONNECTED' ? 'text-rose-400' : 'text-amber-300'
+              }`}>
+                {healthMonitor.databaseStatus}
+                {healthMonitor.dbLatencyMs !== null ? ` (${healthMonitor.dbLatencyMs} ms)` : ''}
+              </div>
+            </div>
+            <div className="bg-slate-950 border border-slate-800 rounded p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">Last Successful Check</div>
+              <div className="text-xs font-semibold text-slate-200 mt-1">
+                {healthMonitor.lastSuccessTimestamp
+                  ? new Date(healthMonitor.lastSuccessTimestamp).toLocaleTimeString('en-IN', { hour12: false }) + ' IST'
+                  : 'No successful probe yet'}
+              </div>
+            </div>
+            <div className="bg-slate-950 border border-slate-800 rounded p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">Operating Mode</div>
+              <div className="text-xs font-bold text-cyan-300 mt-1">READ_ONLY_EDUCATIONAL</div>
+            </div>
+          </div>
+
+          {healthMonitor.lastError && (
+            <div className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-500/30 rounded px-2.5 py-1.5">
+              Health Monitor Notice: {healthMonitor.lastError} (failures: {healthMonitor.consecutiveFailures})
+            </div>
+          )}
         </div>
       )}
 

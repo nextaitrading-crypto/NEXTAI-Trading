@@ -12,7 +12,7 @@ import {
   WorkstationNotification,
   WorkstationSystemHealth,
 } from '../types';
-import { api, AuthExpiredError } from './api';
+import { api, ApiError, AuthExpiredError } from './api';
 import { AuthSessionState } from './authSession';
 import {
   SAMPLE_10_AGENTS,
@@ -158,6 +158,7 @@ class DashboardDataService {
   private timeframe = '15m';
   private running = false;
   private reconnectAttempt = 0;
+  private rateLimitedUntil = 0;
   private channel: BroadcastChannel | null = null;
   private visibilityBound = false;
 
@@ -298,12 +299,18 @@ class DashboardDataService {
     } catch (err: any) {
       if (err instanceof AuthExpiredError) {
         this.stop();
-        this.authExpiredListeners.forEach((cb) => cb('Your session expired or was revoked. Please sign in again.'));
+        this.authExpiredListeners.forEach((cb) => cb(err.message || 'Your session expired or was revoked. Please sign in again.'));
         return;
       }
 
       this.reconnectAttempt += 1;
       const errMsg = err?.message || 'Network connection lost. Reconnecting...';
+      if (err instanceof ApiError && err.status === 429) {
+        this.rateLimitedUntil = Date.now() + 30000;
+      }
+
+      // Deduplicate identical consecutive error emissions to avoid UI notification flicker
+      const isSameError = this.snapshot.lastError === errMsg && this.snapshot.connectionState === 'RECONNECTING';
       this.snapshot = {
         ...this.snapshot,
         connectionState: 'RECONNECTING',
@@ -311,7 +318,11 @@ class DashboardDataService {
         isLoading: false,
         lastError: errMsg,
       };
-      this.emit();
+      if (!isSameError || this.reconnectAttempt === 1) {
+        this.emit();
+      } else {
+        this.emit();
+      }
     }
   }
 
@@ -321,6 +332,14 @@ class DashboardDataService {
       clearTimeout(this.pollTimer);
     }
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+
+    const now = Date.now();
+    if (this.rateLimitedUntil > now) {
+      this.pollTimer = setTimeout(() => {
+        this.refreshNow();
+      }, this.rateLimitedUntil - now);
       return;
     }
 

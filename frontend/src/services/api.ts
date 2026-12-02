@@ -69,11 +69,25 @@ export const initializeAuthSession = async (): Promise<string | null> => {
 };
 
 export class AuthExpiredError extends Error {
-  constructor(message = 'Session expired or unauthorized') {
+  constructor(message = 'Your session expired or was revoked. Please sign in again.') {
     super(message);
     this.name = 'AuthExpiredError';
   }
 }
+
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly retryable: boolean;
+
+  constructor(status: number, message: string, retryable = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+const DEFAULT_API_TIMEOUT_MS = 8000;
 
 async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${BASE_URL}${endpoint}`;
@@ -85,23 +99,54 @@ async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T>
     ...(options?.headers as Record<string, string> || {}),
   };
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), DEFAULT_API_TIMEOUT_MS) : null;
 
-  if (!response.ok) {
-    let errorDetail = 'API request failed';
-    try {
-      const err = await response.json();
-      errorDetail = err.detail || err.message || errorDetail;
-    } catch (_) {}
-    if (response.status === 401) {
-      throw new AuthExpiredError(errorDetail);
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers,
+      signal: options?.signal || controller?.signal,
+    });
+
+    if (!response.ok) {
+      let errorDetail = '';
+      try {
+        const err = await response.json();
+        errorDetail = err.detail || err.message || '';
+      } catch (_) {}
+
+      if (response.status === 401) {
+        throw new AuthExpiredError(errorDetail || 'Your session expired or was revoked. Please sign in again.');
+      }
+      if (response.status === 403) {
+        throw new ApiError(403, errorDetail || 'Access denied. You do not have permission for this action.', false);
+      }
+      if (response.status === 429) {
+        throw new ApiError(429, 'Rate limit reached. Waiting before next refresh.', true);
+      }
+      if (response.status >= 500) {
+        throw new ApiError(
+          response.status,
+          'Educational backend service is temporarily unavailable. Using cached sample data.',
+          true
+        );
+      }
+      throw new ApiError(response.status, errorDetail || `Request failed (HTTP ${response.status}).`, false);
     }
-    throw new Error(errorDetail);
+
+    return response.json();
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new ApiError(408, 'Request timed out while contacting the backend.', true);
+    }
+    if (err instanceof TypeError && err.message.toLowerCase().includes('fetch')) {
+      throw new ApiError(0, 'Unable to reach backend server. Using read-only sample fallback.', true);
+    }
+    throw err;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
-  return response.json();
 }
 
 export const api = {
