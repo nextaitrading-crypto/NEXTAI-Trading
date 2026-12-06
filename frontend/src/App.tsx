@@ -21,6 +21,7 @@ import {
 } from './services/authSession';
 import { dashboardDataService, SynchronizedDashboardSnapshot } from './services/dashboardDataService';
 import { healthMonitorService, HealthMonitorSnapshot } from './services/healthMonitorService';
+import { notificationCenterService } from './services/notificationCenterService';
 import { LoginScreen } from './features/auth/LoginScreen';
 
 // 11 Core Navigation Features
@@ -30,12 +31,18 @@ import { NiftyOptionChainPage } from './features/options/NiftyOptionChainPage';
 import { AgentMonitorPage } from './features/agent_monitor/AgentMonitorPage';
 import { StrategyLabPage } from './features/strategy_lab/StrategyLabPage';
 import { PaperTradingPage } from './features/paper_trading/PaperTradingPage';
+import { PortfolioPage } from './features/portfolio/PortfolioPage';
 import { RiskCenterPage } from './features/risk_center/RiskCenterPage';
 import { BacktestingPage } from './features/backtesting/BacktestingPage';
-import { NewsPage } from './features/news/NewsPage';
+import { NewsIntelligencePage } from './features/newsIntelligence/NewsIntelligencePage';
 import { JournalPage } from './features/journal/JournalPage';
 import { ProvidersPage } from './features/providers/ProvidersPage';
 import { NotificationsPage } from './features/notifications/NotificationsPage';
+import { ResearchInsightsPage } from './features/research/ResearchInsightsPage';
+import { ResearchIntelligencePage } from './features/researchIntelligence/ResearchIntelligencePage';
+import { ResearchAssistantPage } from './features/researchAssistant/ResearchAssistantPage';
+import { researchWorkspaceService } from './services/research/researchWorkspaceService';
+import { intelligenceWorkspaceService } from './services/researchIntelligence/intelligenceWorkspaceService';
 import {
   SAMPLE_PAPER_PORTFOLIO, SAMPLE_PAPER_POSITIONS, SAMPLE_PAPER_ORDERS,
   SAMPLE_10_AGENTS, SAMPLE_AI_DECISION, SAMPLE_RISK_STATUS,
@@ -88,6 +95,17 @@ export const App: React.FC = () => {
   const [isKillSwitchOpen, setIsKillSwitchOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [notifUnreadCount, setNotifUnreadCount] = useState<number>(() =>
+    notificationCenterService.getSnapshot().unreadCount
+  );
+  const prevMonitorStateRef = useRef<{
+    health?: string;
+    db?: string;
+    sync?: string;
+    risk?: string;
+  }>({});
 
   const resetSensitiveState = () => {
     setWorkstationSummary(null);
@@ -200,17 +218,74 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const unsubHealth = healthMonitorService.subscribe(setHealthMonitor);
+    const unsubNotif = notificationCenterService.subscribe((snap) => {
+      setNotifUnreadCount(snap.unreadCount);
+    });
+    const unsubHealth = healthMonitorService.subscribe((next) => {
+      setHealthMonitor(next);
+      const prev = prevMonitorStateRef.current;
+      if (prev.health && prev.health !== next.status) {
+        notificationCenterService.addNotification({
+          category: 'BACKEND_HEALTH',
+          severity: next.status === 'ONLINE' ? 'SUCCESS' : next.status === 'DEGRADED' ? 'WARNING' : 'CRITICAL',
+          title: `Backend Health Changed: ${next.status}`,
+          message: `API availability transitioned from ${prev.health} to ${next.status}.`,
+          dedupeKey: `health-${next.status}`,
+        });
+      }
+      if (prev.db && prev.db !== next.databaseStatus) {
+        notificationCenterService.addNotification({
+          category: 'POSTGRESQL',
+          severity: next.databaseStatus === 'CONNECTED' ? 'SUCCESS' : 'CRITICAL',
+          title: `PostgreSQL Status Changed: ${next.databaseStatus}`,
+          message: `Database connectivity transitioned from ${prev.db} to ${next.databaseStatus}.`,
+          dedupeKey: `db-${next.databaseStatus}`,
+        });
+      }
+      prevMonitorStateRef.current.health = next.status;
+      prevMonitorStateRef.current.db = next.databaseStatus;
+    });
     if (authSession?.authenticated) {
       healthMonitorService.start();
     } else {
       healthMonitorService.stop();
     }
     return () => {
+      unsubNotif();
       unsubHealth();
       healthMonitorService.stop();
     };
   }, [authSession]);
+
+  useEffect(() => {
+    const prev = prevMonitorStateRef.current;
+    if (prev.sync && prev.sync !== syncSnapshot.connectionState) {
+      notificationCenterService.addNotification({
+        category: 'DASHBOARD_SYNC',
+        severity: syncSnapshot.connectionState === 'CONNECTED' ? 'SUCCESS' : 'WARNING',
+        title: `Dashboard Sync: ${syncSnapshot.connectionState}`,
+        message: syncSnapshot.lastError || `Synchronization state changed to ${syncSnapshot.connectionState}.`,
+        dedupeKey: `sync-${syncSnapshot.connectionState}`,
+      });
+    }
+    prev.sync = syncSnapshot.connectionState;
+  }, [syncSnapshot.connectionState, syncSnapshot.lastError]);
+
+  useEffect(() => {
+    const currRisk = riskStatus?.kill_switch_active ? 'HALTED' : riskStatus?.system_status;
+    if (!currRisk) return;
+    const prev = prevMonitorStateRef.current;
+    if (prev.risk && prev.risk !== currRisk) {
+      notificationCenterService.addNotification({
+        category: 'RISK_GATE',
+        severity: currRisk === 'HALTED' ? 'CRITICAL' : 'INFO',
+        title: `Risk Engine State: ${currRisk}`,
+        message: `Pre-trade risk state updated from ${prev.risk} to ${currRisk}.`,
+        dedupeKey: `risk-${currRisk}`,
+      });
+    }
+    prev.risk = currRisk;
+  }, [riskStatus?.kill_switch_active, riskStatus?.system_status]);
 
   useEffect(() => {
     if (!authSession?.authenticated) {
@@ -247,7 +322,7 @@ export const App: React.FC = () => {
     loadInitialData();
   };
 
-  const unreadAlerts = notifications.filter(n => !n.is_read).length;
+  const unreadAlerts = notifUnreadCount;
 
   if (authChecking) {
     return (
@@ -270,7 +345,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans">
+    <div className="flex flex-col h-screen w-full overflow-hidden overflow-x-hidden bg-slate-950 text-slate-100 font-sans">
       {/* 1. TOP HEADER */}
       <TopNavbar
         summary={workstationSummary}
@@ -291,10 +366,11 @@ export const App: React.FC = () => {
         onNavigateToHealth={() => setActivePage('system_health')}
         onRefreshData={handleManualRefresh}
         isRefreshing={isRefreshing}
+        onToggleMobileMenu={() => setIsMobileSidebarOpen(prev => !prev)}
       />
 
-      {/* Mobile-Responsive Simulation & Reconnect Status Strip */}
-      <div className="lg:hidden bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+      {/* Mobile/Tablet Simulation & Reconnect Status Strip */}
+      <div className="xl:hidden bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
         <div className="flex items-center space-x-2">
           <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
           <span className="text-cyan-300 font-bold">LIVE SIMULATION</span>
@@ -306,7 +382,7 @@ export const App: React.FC = () => {
               ? `RECONNECTING (#${syncSnapshot.reconnectAttempt})`
               : syncSnapshot.connectionState}
           </span>
-          <span className="text-slate-400">
+          <span className="text-slate-400 tabular-nums">
             {new Date(syncSnapshot.snapshotTimestamp).toLocaleTimeString('en-IN', { hour12: false })}
           </span>
         </div>
@@ -346,17 +422,22 @@ export const App: React.FC = () => {
       />
 
       {/* 3. MAIN TERMINAL WORKSPACE */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar (11 Navigation Panels) */}
+      <div className="flex flex-1 overflow-hidden min-w-0">
+        {/* Left Sidebar (Collapsible Desktop + Mobile Drawer) */}
         <Sidebar
           activePage={activePage}
           onNavigate={setActivePage}
           unreadCount={unreadAlerts}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
         {/* Center Content View */}
-        <main className="flex-1 overflow-y-auto bg-slate-900/60">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-950/70">
           <ErrorBoundary
+            key={activePage}
             fallbackTitle="NIFTY Workstation View Error"
             onReset={() => setActivePage('overview')}
           >
@@ -397,6 +478,7 @@ export const App: React.FC = () => {
                 logs={agentLogs}
                 onRefresh={loadInitialData}
                 latestDecision={decisions.find(d => d.symbol === 'NIFTY') || decisions[0] || null}
+                lastUpdatedIso={syncSnapshot.snapshotTimestamp}
               />
             )}
 
@@ -405,6 +487,30 @@ export const App: React.FC = () => {
               <StrategyLabPage
                 onRunBacktestFromStrategy={(stratId) => {
                   setActivePage('historical_backtest');
+                }}
+              />
+            )}
+
+            {/* 5B. AI RESEARCH & INSIGHTS WORKSPACE */}
+            {activePage === 'research_insights' && (
+              <ResearchInsightsPage onNavigate={setActivePage} />
+            )}
+
+            {/* 5C. RESEARCH INTELLIGENCE ENGINE */}
+            {activePage === 'research_intelligence' && (
+              <ResearchIntelligencePage onNavigate={setActivePage} />
+            )}
+
+            {/* 5D. AI RESEARCH ASSISTANT */}
+            {activePage === 'research_assistant' && (
+              <ResearchAssistantPage
+                onNavigateEvidence={(lnk) => {
+                  if (lnk.targetPage === 'research_insights' && lnk.targetSubSection) {
+                    researchWorkspaceService.setActiveSection(lnk.targetSubSection as any);
+                  } else if (lnk.targetPage === 'research_intelligence' && lnk.targetSubSection) {
+                    intelligenceWorkspaceService.setActiveSection(lnk.targetSubSection as any);
+                  }
+                  setActivePage(lnk.targetPage);
                 }}
               />
             )}
@@ -424,6 +530,22 @@ export const App: React.FC = () => {
               />
             )}
 
+            {/* PORTFOLIO INTELLIGENCE */}
+            {activePage === 'portfolio' && (
+              <PortfolioPage
+                portfolio={portfolio}
+                positions={positions}
+                onClosePosition={async (symbol) => {
+                  try {
+                    await api.closePosition(symbol);
+                  } catch (_) {}
+                  loadInitialData();
+                }}
+                onRefresh={loadInitialData}
+                lastUpdatedIso={syncSnapshot.snapshotTimestamp}
+              />
+            )}
+
             {/* 7. RISK MANAGEMENT (Phase 13 Risk Center & 15 Gates) */}
             {(activePage === 'risk_management' || activePage === 'risk_center') && (
               <RiskCenterPage
@@ -438,9 +560,9 @@ export const App: React.FC = () => {
               <BacktestingPage initialResult={backtestHistory[0] || null} />
             )}
 
-            {/* 9. NEWS INTELLIGENCE (Market Sentiment & Macro Impact) */}
+            {/* 9. NEWS & GLOBAL EVENTS INTELLIGENCE */}
             {(activePage === 'news_intelligence' || activePage === 'news') && (
-              <NewsPage news={news} onSelectSymbol={() => {}} />
+              <NewsIntelligencePage />
             )}
 
             {/* 10. TRADE JOURNAL (Paper Trading Journal & Audit Records) */}

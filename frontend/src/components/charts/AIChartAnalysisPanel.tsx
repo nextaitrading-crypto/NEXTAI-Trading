@@ -24,15 +24,21 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
   }
 
   const ind = technical.indicators || {};
-  const isBull = technical.overall_signal.includes('BUY');
-  const isBear = technical.overall_signal.includes('SELL');
+  const overallSignal = String(technical.overall_signal || 'NEUTRAL');
+  const trendClass = String(technical.trend_classification || 'NEUTRAL');
+  const momentumClass = String(technical.momentum_classification || 'NEUTRAL');
+  const volClass = String(technical.volatility_classification || 'NORMAL');
+  const signalStrength = Number.isFinite(technical.signal_strength) ? technical.signal_strength : 0;
+
+  const isBull = overallSignal.includes('BUY');
+  const isBear = overallSignal.includes('SELL');
 
   // Supporting & Conflicting Evidence
   const bullishEvidence: string[] = [];
   const bearishEvidence: string[] = [];
 
-  if (technical.trend_classification.includes('BULLISH')) bullishEvidence.push(`Trend aligned bullish (${technical.trend_classification})`);
-  if (technical.trend_classification.includes('BEARISH')) bearishEvidence.push(`Trend aligned bearish (${technical.trend_classification})`);
+  if (trendClass.includes('BULLISH')) bullishEvidence.push(`Trend aligned bullish (${trendClass})`);
+  if (trendClass.includes('BEARISH')) bearishEvidence.push(`Trend aligned bearish (${trendClass})`);
 
   if (ind.rsi && ind.rsi > 55) bullishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) indicates sustained buying momentum`);
   if (ind.rsi && ind.rsi < 45) bearishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) indicates weakness / distribution`);
@@ -60,7 +66,7 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
         </div>
         <div className="flex items-center space-x-2">
           <span className="text-[10px] text-terminal-dim">Confidence:</span>
-          <span className="text-brand font-bold">{technical.signal_strength.toFixed(0)}%</span>
+          <span className="text-brand font-bold">{signalStrength.toFixed(0)}%</span>
         </div>
       </div>
 
@@ -68,22 +74,22 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
         <div className="bg-background p-2 rounded border border-background-border">
           <span className="text-terminal-dim block text-[10px]">TREND REGIME</span>
-          <span className={`font-bold ${technical.trend_classification.includes('BULLISH') ? 'text-bullish' : (technical.trend_classification.includes('BEARISH') ? 'text-bearish' : 'text-terminal-muted')}`}>
-            {technical.trend_classification}
+          <span className={`font-bold ${trendClass.includes('BULLISH') ? 'text-bullish' : (trendClass.includes('BEARISH') ? 'text-bearish' : 'text-terminal-muted')}`}>
+            {trendClass}
           </span>
         </div>
 
         <div className="bg-background p-2 rounded border border-background-border">
           <span className="text-terminal-dim block text-[10px]">MOMENTUM</span>
-          <span className={`font-bold ${technical.momentum_classification.includes('BULLISH') ? 'text-bullish' : (technical.momentum_classification.includes('BEARISH') ? 'text-bearish' : 'text-terminal-muted')}`}>
-            {technical.momentum_classification}
+          <span className={`font-bold ${momentumClass.includes('BULLISH') ? 'text-bullish' : (momentumClass.includes('BEARISH') ? 'text-bearish' : 'text-terminal-muted')}`}>
+            {momentumClass}
           </span>
         </div>
 
         <div className="bg-background p-2 rounded border border-background-border">
           <span className="text-terminal-dim block text-[10px]">VOLATILITY</span>
           <span className="font-bold text-amber-400">
-            {technical.volatility_classification}
+            {volClass}
           </span>
         </div>
 

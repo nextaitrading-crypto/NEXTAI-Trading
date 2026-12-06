@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   PlayCircle, ShieldCheck, ShieldAlert, ArrowRight, CheckCircle2,
   AlertTriangle, DollarSign, Wallet, TrendingUp, TrendingDown,
   Activity, Layers, Clock, RefreshCw, BarChart2, Info, Lock,
-  ChevronRight, ArrowUpRight, ArrowDownRight, Sparkles, AlertOctagon
+  ChevronRight, ArrowUpRight, ArrowDownRight, Sparkles, AlertOctagon, RotateCcw, X
 } from 'lucide-react';
 import {
   Order, Quote, PortfolioSummary, PaperPortfolioSummary,
   PaperPosition, PaperOrder, PaperTradeRecord, PaperAuditEvent,
   AIDecision, PortfolioRiskStatus, RiskEvent
 } from '../../types';
-import { api } from '../../services/api';
+import {
+  paperSimulationService,
+  type PaperSimulationState,
+} from '../../services/paperSimulationService';
 
 interface PaperTradingPageProps {
   orders: Order[];
@@ -52,69 +55,77 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
   const [stopLoss, setStopLoss] = useState<number | undefined>(23800.0);
   const [takeProfit, setTakeProfit] = useState<number | undefined>(24500.0);
   const [placing, setPlacing] = useState(false);
-  const [runningCycle, setRunningCycle] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const isReadOnlyDemo = true; // Phase 37 Safe Standalone Read-Only Mode
+  const [simState, setSimState] = useState<PaperSimulationState>(() =>
+    paperSimulationService.getState()
+  );
 
-  // Capital calculations aligned with PaperPortfolioSummary & PortfolioSummary types (Default Baseline: ₹25,000)
-  const initialCap = paperPortfolio?.initial_capital ?? 25000.0;
-  const cashBal = paperPortfolio?.current_cash ?? (portfolio?.cash_balance ?? 25000.0);
-  const marginUsed = paperPortfolio?.used_margin ?? 0.0;
-  const availMargin = cashBal;
-  const realizedPnl = paperPortfolio?.realized_pnl ?? (portfolio?.realized_pnl ?? 0.0);
-  const unrealizedPnl = paperPortfolio?.unrealized_pnl ?? (portfolio?.unrealized_pnl ?? 0.0);
-  const totalPnl = paperPortfolio?.net_pnl ?? (realizedPnl + unrealizedPnl);
+  useEffect(() => {
+    return paperSimulationService.subscribe(setSimState);
+  }, []);
+
+  // Capital calculations backed by local deterministic PaperSimulationStore (Default Baseline: ₹25,000)
+  const initialCap = simState.initialCapital;
+  const cashBal = simState.availableCash;
+  const marginUsed = simState.usedMargin;
+  const realizedPnl = simState.realizedPnl;
+  const unrealizedPnl = simState.unrealizedPnl;
+  const totalPnl = simState.netPnl;
 
   // Manual ticket pricing estimation
   const price = orderType === 'LIMIT' ? limitPrice : (activeQuote?.current_price || 24150.0);
   const turnover = price * quantity;
   const estSlippage = price * 0.0005; // 0.05% realistic execution slippage
-  const estCharges = Math.min(20.0, turnover * 0.0005) + (turnover * 0.001); // Brokerage + STT
+  const estCharges = Math.min(20.0, turnover * 0.0005) + (turnover * 0.0002);
   const decisionAction = latestDecision?.action || 'NO_TRADE';
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPlacing(true);
     setMessage(null);
     try {
-      const res = await api.placeOrder({
+      const res = paperSimulationService.submitOrder({
         symbol,
         side,
-        order_type: orderType,
+        orderType,
         quantity,
-        price: orderType === 'LIMIT' ? limitPrice : 0,
-        stop_loss: stopLoss,
-        take_profit: takeProfit,
-        strategy: 'MANUAL_PAPER_TERMINAL'
+        limitPrice: orderType === 'LIMIT' ? limitPrice : undefined,
+        marketPrice: activeQuote?.current_price || 24150.0,
       });
       if (res.status === 'FILLED') {
-        setMessage({ text: `Simulated Order ${res.order_id} FILLED: ${side} ${quantity} ${symbol} @ ₹${res.filled_price} (Slippage: ₹${res.slippage.toFixed(2)})`, error: false });
+        setMessage({
+          text: `Simulated Order ${res.id} FILLED: ${res.side} ${res.quantity} ${res.symbol} @ ₹${res.filledPrice?.toFixed(2)} (Fees: ₹${res.fees.toFixed(2)})`,
+          error: false,
+        });
         onOrderPlaced();
+      } else if (res.status === 'PENDING') {
+        setMessage({
+          text: `Simulated Limit Order ${res.id} PENDING: ${res.side} ${res.quantity} ${res.symbol} @ ₹${res.requestedPrice.toFixed(2)}`,
+          error: false,
+        });
       } else if (res.status === 'REJECTED') {
-        setMessage({ text: `Order REJECTED by Phase 13 Risk Engine: ${res.rejection_reason}`, error: true });
+        setMessage({
+          text: `Order REJECTED: ${res.rejectionReason}`,
+          error: true,
+        });
       }
-    } catch (err: any) {
-      setMessage({ text: err.message || 'Simulation execution failed', error: true });
     } finally {
       setPlacing(false);
     }
   };
 
-  const handleRunSimulatedCycle = async () => {
-    setRunningCycle(true);
-    setMessage(null);
-    try {
-      const res = await api.triggerIntelligenceCycle();
-      setMessage({
-        text: `Simulation Cycle Evaluated: Regime = ${res?.regime || 'NORMAL'}, Active Opportunities = ${res?.opportunities_evaluated ?? 0}, Decision = ${res?.execution_summary || 'CYCLE_COMPLETE'}`,
-        error: false
-      });
-      onOrderPlaced();
-    } catch (err: any) {
-      setMessage({ text: `Simulation Cycle Notice: ${err.message || 'Backend halted execution — WAITING FOR VERIFIED LIVE DATA'}`, error: true });
-    } finally {
-      setRunningCycle(false);
+  const handleCancelOrder = (orderId: string) => {
+    if (paperSimulationService.cancelOrder(orderId)) {
+      setMessage({ text: `Simulated order ${orderId} cancelled.`, error: false });
     }
+  };
+
+  const handleResetSimulation = () => {
+    paperSimulationService.resetSimulation();
+    setMessage({
+      text: 'Educational Paper Simulation portfolio reset to ₹25,000 baseline.',
+      error: false,
+    });
   };
 
   return (
@@ -137,26 +148,18 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {isReadOnlyDemo ? (
-            <div className="px-3 py-1.5 bg-zinc-900 border border-zinc-700/80 rounded text-xs font-mono text-zinc-400 flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
-              <span>SIMULATION CYCLE: DISABLED (READ-ONLY DEMO)</span>
-            </div>
-          ) : (
-            <button
-              onClick={handleRunSimulatedCycle}
-              disabled={runningCycle}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-300 rounded text-xs font-mono font-semibold transition disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${runningCycle ? 'animate-spin' : ''}`} />
-              <span>Run Simulation Cycle</span>
-            </button>
-          )}
-          <div className="px-2.5 py-1 bg-zinc-900 border border-zinc-800 rounded text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>SIMULATOR READY</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-2.5 py-1 bg-zinc-900 border border-cyan-700/40 rounded text-[11px] font-mono text-cyan-300">
+            SIMULATED_EDUCATIONAL_ACTIVITY · LOCAL_ONLY
+          </span>
+          <button
+            type="button"
+            onClick={handleResetSimulation}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 rounded text-xs font-mono transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Simulation</span>
+          </button>
         </div>
       </div>
 
@@ -434,20 +437,13 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
               </div>
             </div>
 
-            {isReadOnlyDemo ? (
-              <div className="w-full py-2.5 bg-zinc-900 border border-zinc-700/80 rounded text-center text-xs font-mono text-zinc-400 flex items-center justify-center gap-2">
-                <Lock className="w-4 h-4 text-amber-400" />
-                <span>ORDER SUBMISSION DISABLED (READ-ONLY DEMO)</span>
-              </div>
-            ) : (
-              <button
-                type="submit"
-                disabled={placing}
-                className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-xs transition disabled:opacity-50 mt-1"
-              >
-                {placing ? 'Validating Risk Gates...' : `SUBMIT SIMULATED ${side} ORDER`}
-              </button>
-            )}
+            <button
+              type="submit"
+              disabled={placing}
+              className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-xs transition disabled:opacity-50 mt-1"
+            >
+              {placing ? 'Validating Risk Limits...' : `SUBMIT SIMULATED ${side} ORDER`}
+            </button>
           </form>
         </div>
 
@@ -457,41 +453,47 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
             <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
               <span className="text-xs font-bold text-white flex items-center gap-2">
                 <Layers className="w-4 h-4 text-purple-400" />
-                <span>ACTIVE SIMULATED POSITIONS ({paperPositions.length})</span>
+                <span>ACTIVE SIMULATED POSITIONS ({simState.positions.length})</span>
               </span>
-              <span className="text-[10px] text-zinc-500">Live MTM Markings</span>
+              <span className="text-[10px] text-zinc-500">Local Educational MTM</span>
             </div>
 
             <div className="overflow-x-auto mt-2">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="text-zinc-500 text-[10px] border-b border-zinc-800">
-                    <th className="pb-1.5">STRATEGY / UNDERLYING</th>
+                    <th className="pb-1.5">SYMBOL / SIDE</th>
                     <th className="pb-1.5">QTY</th>
-                    <th className="pb-1.5">ENTRY (₹)</th>
-                    <th className="pb-1.5">CURRENT (₹)</th>
-                    <th className="pb-1.5">FEES (₹)</th>
+                    <th className="pb-1.5">AVG ENTRY (₹)</th>
+                    <th className="pb-1.5">MARK (₹)</th>
+                    <th className="pb-1.5">MARGIN (₹)</th>
                     <th className="pb-1.5 text-right">UNREALIZED P&L</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/60 text-[11px]">
-                  {paperPositions.length > 0 ? (
-                    paperPositions.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-zinc-800/30">
-                        <td className="py-2 font-bold text-white">{p.strategy_name || p.underlying_symbol || 'NIFTY SPREAD'}</td>
-                        <td className="py-2 text-zinc-300">{p.total_quantity || p.lots * (p.lot_size || 75)}</td>
-                        <td className="py-2 text-zinc-300">₹{p.entry_premium?.toFixed(2) || '142.50'}</td>
-                        <td className="py-2 text-zinc-300">₹{p.current_premium?.toFixed(2) || '145.20'}</td>
-                        <td className="py-2 text-amber-400">₹{p.total_charges?.toFixed(2) || '42.50'}</td>
-                        <td className={`py-2 text-right font-bold ${(p.unrealized_pnl ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {(p.unrealized_pnl ?? 0) >= 0 ? '+' : ''}₹{(p.unrealized_pnl ?? 202.50).toFixed(2)}
+                  {simState.positions.length > 0 ? (
+                    simState.positions.map((p) => (
+                      <tr key={p.symbol} className="hover:bg-zinc-800/30">
+                        <td className="py-2 font-bold text-white">
+                          {p.symbol} ({p.side})
+                        </td>
+                        <td className="py-2 text-zinc-300">{p.quantity}</td>
+                        <td className="py-2 text-zinc-300">₹{p.avgEntryPrice.toFixed(2)}</td>
+                        <td className="py-2 text-zinc-300">₹{p.lastMarkPrice.toFixed(2)}</td>
+                        <td className="py-2 text-cyan-400">₹{p.usedMargin.toFixed(2)}</td>
+                        <td
+                          className={`py-2 text-right font-bold ${
+                            p.unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {p.unrealizedPnl >= 0 ? '+' : ''}₹{p.unrealizedPnl.toFixed(2)}
                         </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
                       <td colSpan={6} className="py-6 text-center text-zinc-500 text-xs">
-                        No active simulated positions. Capital is 100% liquid and protected.
+                        No active simulated positions. Capital is 100% liquid in local educational simulation.
                       </td>
                     </tr>
                   )}
@@ -500,37 +502,65 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
             </div>
           </div>
 
-          {/* Recent Orders Execution Feed */}
+          {/* Recent Simulated Orders & Cancellation */}
           <div className="border-t border-zinc-800 pt-3">
             <div className="flex items-center justify-between text-xs mb-2">
               <span className="font-bold text-white flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                <span>RECENT SIMULATED ORDERS</span>
+                <span>RECENT SIMULATED ORDERS ({simState.orders.length})</span>
               </span>
-              <span className="text-[10px] text-zinc-500">Provenance Filter: ACTIVE</span>
+              <span className="text-[10px] text-zinc-500">SIMULATED_EDUCATIONAL_ACTIVITY</span>
             </div>
 
-            <div className="max-h-36 overflow-y-auto space-y-1 text-[11px]">
-              {orders.length > 0 ? (
-                orders.slice(0, 5).map((o, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-1.5 bg-zinc-950/60 rounded border border-zinc-800/60">
+            <div className="max-h-40 overflow-y-auto space-y-1 text-[11px]">
+              {simState.orders.length > 0 ? (
+                simState.orders.slice(0, 8).map((o) => (
+                  <div
+                    key={o.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-1.5 bg-zinc-950/60 rounded border border-zinc-800/60"
+                  >
                     <div className="flex items-center gap-2">
-                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                        o.side === 'BUY' ? 'bg-emerald-950 text-emerald-300' : 'bg-rose-950 text-rose-300'
-                      }`}>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                          o.side === 'BUY'
+                            ? 'bg-emerald-950 text-emerald-300'
+                            : 'bg-rose-950 text-rose-300'
+                        }`}
+                      >
                         {o.side}
                       </span>
                       <span className="font-bold text-white">{o.symbol}</span>
-                      <span className="text-zinc-500">x{o.quantity}</span>
+                      <span className="text-zinc-400">
+                        {o.orderType} x{o.quantity}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-zinc-300">₹{o.price?.toFixed(2) || 'MKT'}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                        o.status === 'FILLED' ? 'bg-emerald-950 text-emerald-400' :
-                        o.status === 'REJECTED' ? 'bg-rose-950 text-rose-400' : 'bg-zinc-800 text-zinc-400'
-                      }`}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-zinc-300">
+                        ₹{(o.filledPrice ?? o.requestedPrice).toFixed(2)}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                          o.status === 'FILLED'
+                            ? 'bg-emerald-950 text-emerald-400'
+                            : o.status === 'PENDING'
+                              ? 'bg-cyan-950 text-cyan-300'
+                              : o.status === 'REJECTED'
+                                ? 'bg-rose-950 text-rose-400'
+                                : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
                         {o.status}
                       </span>
+                      {o.status === 'PENDING' && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelOrder(o.id)}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-rose-950 text-rose-300 border border-zinc-700 text-[9px]"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                          Cancel
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))
@@ -539,6 +569,25 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
                   Zero simulated orders in current session.
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Transaction History */}
+          <div className="border-t border-zinc-800 pt-3">
+            <div className="flex items-center justify-between text-xs mb-2">
+              <span className="font-bold text-white">SIMULATED TRANSACTION HISTORY</span>
+              <span className="text-[10px] text-zinc-500">{simState.transactions.length} event(s)</span>
+            </div>
+            <div className="max-h-28 overflow-y-auto space-y-1 text-[10px]">
+              {simState.transactions.slice(0, 6).map((tx) => (
+                <div
+                  key={tx.id}
+                  className="flex items-center justify-between gap-2 text-zinc-400 bg-zinc-950/40 px-2 py-1 rounded"
+                >
+                  <span className="truncate">{tx.summary}</span>
+                  <span className="font-mono text-zinc-500 shrink-0">{tx.timestampIso.slice(11, 19)}</span>
+                </div>
+              ))}
             </div>
           </div>
 

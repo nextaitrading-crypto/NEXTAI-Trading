@@ -1,21 +1,58 @@
-import React, { useState } from 'react';
-import { Briefcase, ArrowUpRight, ArrowDownRight, XCircle, RefreshCw, AlertCircle } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Briefcase, RefreshCw, Download, PieChart, Layers } from 'lucide-react';
 import { PortfolioSummary, Position } from '../../types';
+import { PortfolioAnalyticsCard } from '../../components/charts/AnalyticsCharts';
+import {
+  buildPortfolioRiskReportMarkdown,
+  computePortfolioIntelligence,
+  computeRiskIntelligence,
+  PRESET_SCENARIOS,
+  runScenarioAnalysis,
+} from '../../lib/portfolioRiskIntelligence';
 
 interface PortfolioPageProps {
   portfolio: PortfolioSummary | null;
   positions: Position[];
   onClosePosition: (symbol: string) => Promise<void>;
   onRefresh: () => void;
+  lastUpdatedIso?: string;
 }
 
 export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   portfolio,
   positions,
   onClosePosition,
-  onRefresh
+  onRefresh,
+  lastUpdatedIso,
 }) => {
   const [closingSymbol, setClosingSymbol] = useState<string | null>(null);
+
+  const initialCap = portfolio?.initial_capital ?? 1000000;
+  const totalValue = portfolio?.portfolio_value ?? initialCap;
+  const availableCash = portfolio?.cash_balance ?? initialCap;
+  const usedMargin = Math.max(0, totalValue - availableCash);
+  const realizedPnl = portfolio?.realized_pnl ?? 0;
+  const unrealizedPnl = portfolio?.unrealized_pnl ?? 0;
+  const winRate = portfolio?.win_rate_pct ?? 0;
+
+  const intel = useMemo(
+    () =>
+      computePortfolioIntelligence({
+        initialCapital: initialCap,
+        currentValue: totalValue,
+        availableCash,
+        usedMargin,
+        realizedPnl,
+        unrealizedPnl,
+        positions: positions.map((p) => ({
+          symbol: p.symbol,
+          quantity: p.quantity,
+          currentPrice: p.current_price,
+          unrealizedPnl: p.unrealized_pnl,
+        })),
+      }),
+    [initialCap, totalValue, availableCash, usedMargin, realizedPnl, unrealizedPnl, positions]
+  );
 
   const handleClose = async (symbol: string) => {
     setClosingSymbol(symbol);
@@ -26,115 +63,222 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
     }
   };
 
+  const handleExport = () => {
+    const risk = computeRiskIntelligence({
+      marginPct: intel.marginPct,
+      dailyDrawdownInr: 0,
+      dailyLossLimitInr: 25000,
+      maxDrawdownPct: portfolio?.drawdown_pct ?? 0,
+    });
+    const scenario = runScenarioAnalysis(intel.totalValue, intel.marginPct, PRESET_SCENARIOS[0]);
+    const md = buildPortfolioRiskReportMarkdown(intel, risk, scenario);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nextrade_portfolio_intelligence_${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="p-4 space-y-4 max-w-7xl mx-auto overflow-y-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="p-3 sm:p-4 lg:p-6 space-y-5 max-w-7xl mx-auto font-sans">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
         <div>
-          <h1 className="text-xl font-bold font-mono text-terminal-text flex items-center space-x-2">
-            <Briefcase className="w-5 h-5 text-brand" />
-            <span>PORTFOLIO TRACKER & RISK EXPOSURE</span>
+          <h1 className="text-lg sm:text-xl font-bold text-white flex flex-wrap items-center gap-2">
+            <Briefcase className="w-5 h-5 text-emerald-400" />
+            <span>Portfolio Intelligence &amp; Exposure Analytics</span>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-500/30">
+              READ_ONLY_EDUCATIONAL
+            </span>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-500/40">
+              ILLUSTRATIVE_SAMPLE_DATA
+            </span>
           </h1>
-          <p className="text-xs text-terminal-dim font-mono">Agent 8: Real-time mark-to-market P&L, exposure and capital tracking</p>
+          <p className="text-xs text-slate-400 mt-1">
+            Simulated capital allocation, cash vs. margin utilization, exposure breakdown, and performance attribution.
+          </p>
         </div>
 
-        <button
-          onClick={onRefresh}
-          className="flex items-center space-x-1.5 px-3 py-1.5 rounded bg-background-card border border-background-border hover:border-brand text-xs font-mono text-terminal-text"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh Valuation</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleExport}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-500/50 text-xs font-medium text-slate-200 transition"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Export Report (.md)</span>
+          </button>
+          <button
+            onClick={onRefresh}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-500/50 text-xs font-medium text-slate-200 transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Refresh Valuation</span>
+          </button>
+        </div>
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-background-card border border-background-border rounded p-4">
-          <div className="text-xs font-mono text-terminal-dim">TOTAL PORTFOLIO VALUE</div>
-          <div className="text-2xl font-mono font-bold text-terminal-text mt-1">
-            ₹{portfolio?.portfolio_value.toLocaleString('en-IN', { maximumFractionDigits: 2 }) || '10,00,000.00'}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 font-mono tabular-nums">
+        <div className="terminal-card p-4">
+          <div className="text-[11px] font-sans font-semibold uppercase tracking-wider text-slate-400">
+            Total Portfolio Value
           </div>
-          <div className="text-xs text-terminal-muted mt-1 font-mono">
-            Cash: ₹{portfolio?.cash_balance.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          <div className="text-2xl font-bold text-white mt-1">
+            ₹{intel.totalValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
           </div>
-        </div>
-
-        <div className="bg-background-card border border-background-border rounded p-4">
-          <div className="text-xs font-mono text-terminal-dim">TOTAL NET P&L</div>
-          <div className={`text-2xl font-mono font-bold mt-1 ${
-            (portfolio?.total_pnl || 0) >= 0 ? 'text-bullish' : 'text-bearish'
-          }`}>
-            {(portfolio?.total_pnl || 0) >= 0 ? '+' : ''}₹{portfolio?.total_pnl.toFixed(2) || '0.00'}
-          </div>
-          <div className={`text-xs font-mono mt-1 ${
-            (portfolio?.total_pnl_pct || 0) >= 0 ? 'text-bullish' : 'text-bearish'
-          }`}>
-            {(portfolio?.total_pnl_pct || 0) >= 0 ? '+' : ''}{portfolio?.total_pnl_pct.toFixed(2) || '0.00'}%
+          <div className="text-xs text-slate-400 mt-1">
+            Cash: ₹{intel.availableCash.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({intel.cashPct}%)
           </div>
         </div>
 
-        <div className="bg-background-card border border-background-border rounded p-4">
-          <div className="text-xs font-mono text-terminal-dim">UNREALIZED P&L</div>
-          <div className={`text-2xl font-mono font-bold mt-1 ${
-            (portfolio?.unrealized_pnl || 0) >= 0 ? 'text-bullish' : 'text-bearish'
-          }`}>
-            {(portfolio?.unrealized_pnl || 0) >= 0 ? '+' : ''}₹{portfolio?.unrealized_pnl.toFixed(2) || '0.00'}
+        <div className="terminal-card p-4">
+          <div className="text-[11px] font-sans font-semibold uppercase tracking-wider text-slate-400">
+            Total Net P&amp;L
           </div>
-          <div className="text-xs text-terminal-muted mt-1 font-mono">
-            Realized: ₹{portfolio?.realized_pnl.toFixed(2) || '0.00'}
+          <div className={`text-2xl font-bold mt-1 ${intel.netPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {intel.netPnl >= 0 ? '+' : ''}₹{intel.netPnl.toFixed(2)}
+          </div>
+          <div className={`text-xs mt-1 ${intel.netReturnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {intel.netReturnPct >= 0 ? '+' : ''}{intel.netReturnPct.toFixed(2)}%
           </div>
         </div>
 
-        <div className="bg-background-card border border-background-border rounded p-4">
-          <div className="text-xs font-mono text-terminal-dim">CAPITAL UTILIZATION</div>
-          <div className="text-2xl font-mono font-bold text-terminal-text mt-1">
-            {portfolio?.exposure_pct.toFixed(1) || '0.0'}%
+        <div className="terminal-card p-4">
+          <div className="text-[11px] font-sans font-semibold uppercase tracking-wider text-slate-400">
+            Unrealized / Realized
           </div>
-          <div className="text-xs text-amber-400 mt-1 font-mono">
-            Max Risk Utilized: {portfolio?.risk_utilization_pct.toFixed(1) || '0.0'}%
+          <div className={`text-2xl font-bold mt-1 ${unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {unrealizedPnl >= 0 ? '+' : ''}₹{unrealizedPnl.toFixed(2)}
+          </div>
+          <div className="text-xs text-slate-400 mt-1">
+            Realized: ₹{realizedPnl.toFixed(2)}
+          </div>
+        </div>
+
+        <div className="terminal-card p-4">
+          <div className="text-[11px] font-sans font-semibold uppercase tracking-wider text-slate-400">
+            Margin Utilization
+          </div>
+          <div className="text-2xl font-bold text-cyan-400 mt-1">
+            {intel.marginPct.toFixed(1)}%
+          </div>
+          <div className="text-xs text-slate-400 mt-1">
+            Used: ₹{intel.usedMargin.toLocaleString('en-IN', { maximumFractionDigits: 0 })} / 80% max
+          </div>
+        </div>
+      </div>
+
+      {/* Historical Portfolio Value, Allocation & Return Distribution */}
+      <PortfolioAnalyticsCard
+        initialCapital={initialCap}
+        currentValue={intel.totalValue}
+        availableCash={intel.availableCash}
+        usedMargin={intel.usedMargin}
+        realizedPnl={realizedPnl}
+        unrealizedPnl={unrealizedPnl}
+        winRate={winRate}
+        totalTrades={positions.length}
+        lastUpdatedIso={lastUpdatedIso}
+      />
+
+      {/* Exposure Breakdown & Performance Attribution */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="terminal-card p-4 space-y-3">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
+            <span className="text-sm font-bold text-white flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-cyan-400" />
+              Hypothetical Exposure Breakdown
+            </span>
+            <span className="text-[10px] font-mono text-amber-300">ILLUSTRATIVE_SAMPLE_DATA</span>
+          </div>
+          <div className="space-y-2.5 text-xs">
+            {intel.exposures.map((exp) => (
+              <div key={exp.label} className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-200 font-medium">{exp.label}</span>
+                  <span className="font-mono text-slate-300 tabular-nums">
+                    ₹{exp.notionalInr.toLocaleString('en-IN')} ({exp.sharePct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      exp.category === 'CASH' ? 'bg-emerald-500' : exp.category === 'MARGIN' ? 'bg-cyan-400' : 'bg-indigo-400'
+                    }`}
+                    style={{ width: `${Math.max(2, Math.min(100, exp.sharePct))}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="terminal-card p-4 space-y-3">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
+            <span className="text-sm font-bold text-white flex items-center gap-2">
+              <Layers className="w-4 h-4 text-indigo-400" />
+              Performance Attribution
+            </span>
+            <span className="text-[10px] font-mono text-cyan-300">CALCULATED FROM PORTFOLIO</span>
+          </div>
+          <div className="space-y-2.5 text-xs font-mono tabular-nums">
+            {intel.attribution.map((attr) => (
+              <div key={attr.source} className="bg-slate-950/80 border border-slate-800 rounded-lg p-3 flex items-center justify-between">
+                <div>
+                  <div className="font-sans font-semibold text-white">{attr.source}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{attr.provenance}</div>
+                </div>
+                <div className="text-right">
+                  <div className={`font-bold ${attr.amountInr >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {attr.amountInr >= 0 ? '+' : ''}₹{attr.amountInr.toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[10px] text-slate-400">{attr.sharePct}% share</div>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
       {/* Positions Table */}
-      <div className="bg-background-card border border-background-border rounded overflow-hidden">
-        <div className="px-4 py-3 border-b border-background-border flex items-center justify-between">
-          <span className="text-xs font-mono font-bold text-terminal-text">
-            ACTIVE OPEN POSITIONS ({positions.length})
+      <div className="terminal-card overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/90">
+          <span className="text-sm font-bold text-white">
+            Active Simulated Positions ({positions.length})
           </span>
-          <span className="text-[10px] font-mono text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-            SIMULATED CAPITAL (INR)
+          <span className="text-[10px] font-mono text-amber-300 bg-amber-950/60 border border-amber-500/40 px-2 py-0.5 rounded">
+            SIMULATED CAPITAL (INR) · READ_ONLY_EDUCATIONAL
           </span>
         </div>
 
         {positions.length === 0 ? (
-          <div className="p-8 text-center text-xs font-mono text-terminal-dim">
-            No open positions in portfolio. Use Paper Trading or AI Signals to open positions.
+          <div className="p-8 text-center text-xs font-mono text-slate-400">
+            No open simulated positions in portfolio. Cash reserve is 100% intact.
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono">
-              <thead className="bg-background-secondary text-terminal-dim border-b border-background-border">
+            <table className="w-full text-left text-xs font-mono tabular-nums min-w-[680px]">
+              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
                 <tr>
                   <th className="p-3">INSTRUMENT</th>
                   <th className="p-3">SIDE</th>
                   <th className="p-3">QTY</th>
                   <th className="p-3">AVG PRICE</th>
-                  <th className="p-3">CURRENT PRICE</th>
-                  <th className="p-3">UNREALIZED P&L</th>
-                  <th className="p-3">STOP LOSS</th>
-                  <th className="p-3">TARGET</th>
+                  <th className="p-3">CURRENT</th>
+                  <th className="p-3">UNREALIZED P&amp;L</th>
                   <th className="p-3 text-right">ACTION</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-background-border">
+              <tbody className="divide-y divide-slate-800/70">
                 {positions.map((pos) => {
                   const isUp = pos.unrealized_pnl >= 0;
                   return (
-                    <tr key={pos.symbol} className="hover:bg-background-hover transition-colors">
-                      <td className="p-3 font-bold text-terminal-text">{pos.symbol}</td>
+                    <tr key={pos.symbol} className="hover:bg-slate-800/40 transition-colors">
+                      <td className="p-3 font-bold text-white">{pos.symbol}</td>
                       <td className="p-3">
                         <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
-                          pos.side === 'LONG' ? 'bg-brand/10 text-brand' : 'bg-red-500/10 text-red-400'
+                          pos.side === 'LONG' ? 'bg-emerald-950/60 text-emerald-400' : 'bg-rose-950/60 text-rose-400'
                         }`}>
                           {pos.side}
                         </span>
@@ -142,18 +286,16 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                       <td className="p-3">{pos.quantity}</td>
                       <td className="p-3">₹{pos.average_price.toFixed(2)}</td>
                       <td className="p-3 font-bold">₹{pos.current_price.toFixed(2)}</td>
-                      <td className={`p-3 font-bold ${isUp ? 'text-bullish' : 'text-bearish'}`}>
+                      <td className={`p-3 font-bold ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {isUp ? '+' : ''}₹{pos.unrealized_pnl.toFixed(2)} ({isUp ? '+' : ''}{pos.unrealized_pnl_pct.toFixed(2)}%)
                       </td>
-                      <td className="p-3 text-bearish">₹{pos.stop_loss ? pos.stop_loss.toFixed(2) : '—'}</td>
-                      <td className="p-3 text-bullish">₹{pos.take_profit ? pos.take_profit.toFixed(2) : '—'}</td>
                       <td className="p-3 text-right">
                         <button
                           onClick={() => handleClose(pos.symbol)}
                           disabled={closingSymbol === pos.symbol}
-                          className="px-2.5 py-1 rounded bg-red-950/40 border border-red-500/50 hover:bg-red-600 hover:text-white text-red-400 text-[10px] font-bold transition-all disabled:opacity-50"
+                          className="px-2.5 py-1 rounded bg-rose-950/40 border border-rose-500/50 hover:bg-rose-600 hover:text-white text-rose-300 text-[10px] font-bold transition-all disabled:opacity-50"
                         >
-                          {closingSymbol === pos.symbol ? 'Closing...' : 'Close Position'}
+                          {closingSymbol === pos.symbol ? 'Closing...' : 'Close'}
                         </button>
                       </td>
                     </tr>
