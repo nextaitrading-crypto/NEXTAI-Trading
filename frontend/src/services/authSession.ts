@@ -241,6 +241,12 @@ export const loginReadOnlyEducationalDemo = async (operatorName?: string): Promi
   return session;
 };
 
+export {
+  type LogoutOrigin,
+  resolveLogoutNotice,
+  shouldTriggerRemoteLogout,
+} from './logoutNotice';
+
 export const logoutSession = (): void => {
   const active = readStoredSession();
   if (active && (active.mode === 'backend_user' || active.mode === 'backend_token') && getAuthToken()) {

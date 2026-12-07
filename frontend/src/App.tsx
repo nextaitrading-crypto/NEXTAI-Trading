@@ -17,7 +17,9 @@ import {
   getActiveSession,
   isSessionExpired,
   logoutSession,
+  resolveLogoutNotice,
   restoreOrInitializeSession,
+  shouldTriggerRemoteLogout,
 } from './services/authSession';
 import { dashboardDataService, SynchronizedDashboardSnapshot } from './services/dashboardDataService';
 import { healthMonitorService, HealthMonitorSnapshot } from './services/healthMonitorService';
@@ -131,14 +133,17 @@ export const App: React.FC = () => {
     setActivePage('dashboard');
   };
 
-  const handleLogout = (notice?: string) => {
+  const localLogoutRef = useRef(false);
+
+  const handleLogout = (notice?: unknown) => {
+    localLogoutRef.current = true;
     healthMonitorService.stop();
     dashboardDataService.stop();
     dashboardDataService.broadcastLogout();
     logoutSession();
     resetSensitiveState();
     setAuthSession(null);
-    setSessionNotice(notice || 'You have been signed out securely.');
+    setSessionNotice(resolveLogoutNotice('local', notice));
   };
 
   useEffect(() => {
@@ -175,8 +180,13 @@ export const App: React.FC = () => {
     const timer = setInterval(checkExpiry, 15000);
     window.addEventListener('focus', checkExpiry);
     const onStorageSync = (e: StorageEvent) => {
-      if (e.key === 'nextrade_auth_token' && e.newValue === null && authSession.mode !== 'read_only_demo') {
-        handleLogout('Signed out from another tab.');
+      if (
+        e.key === 'nextrade_auth_token' &&
+        e.newValue === null &&
+        authSession.mode !== 'read_only_demo' &&
+        shouldTriggerRemoteLogout(localLogoutRef.current)
+      ) {
+        handleLogout(resolveLogoutNotice('remote_tab'));
       }
     };
     window.addEventListener('storage', onStorageSync);
@@ -337,6 +347,7 @@ export const App: React.FC = () => {
       <LoginScreen
         sessionNotice={sessionNotice}
         onAuthenticated={(session) => {
+          localLogoutRef.current = false;
           setSessionNotice(null);
           setAuthSession(session);
         }}

@@ -100,9 +100,9 @@ export const ChartsPage: React.FC<ChartsPageProps> = ({
         </div>
 
         {/* Right: Timeframes & Indicator Modal Trigger */}
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {/* Timeframe Selector */}
-          <div className="flex items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800">
+          <div className="flex flex-wrap items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800">
             {timeframes.map((tf) => (
               <button
                 key={tf}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Cpu, ShieldCheck, AlertTriangle, TrendingUp, TrendingDown, CheckCircle2, Info } from 'lucide-react';
 import { TechnicalSummary, AIDecision } from '../../types';
+import { formatCurrencyInr, formatFiniteNumber, isFiniteNumber } from '../../lib/numberFormat';
 
 interface AIChartAnalysisPanelProps {
   technical: TechnicalSummary | null;
@@ -28,7 +29,6 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
   const trendClass = String(technical.trend_classification || 'NEUTRAL');
   const momentumClass = String(technical.momentum_classification || 'NEUTRAL');
   const volClass = String(technical.volatility_classification || 'NORMAL');
-  const signalStrength = Number.isFinite(technical.signal_strength) ? technical.signal_strength : 0;
 
   const isBull = overallSignal.includes('BUY');
   const isBear = overallSignal.includes('SELL');
@@ -40,19 +40,25 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
   if (trendClass.includes('BULLISH')) bullishEvidence.push(`Trend aligned bullish (${trendClass})`);
   if (trendClass.includes('BEARISH')) bearishEvidence.push(`Trend aligned bearish (${trendClass})`);
 
-  if (ind.rsi && ind.rsi > 55) bullishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) indicates sustained buying momentum`);
-  if (ind.rsi && ind.rsi < 45) bearishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) indicates weakness / distribution`);
-  if (ind.rsi && ind.rsi >= 75) bearishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) is severely overbought (reversal risk)`);
-  if (ind.rsi && ind.rsi <= 25) bullishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) is oversold (mean-reversion potential)`);
+  if (isFiniteNumber(ind.rsi)) {
+    if (ind.rsi > 55) bullishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) indicates sustained buying momentum`);
+    if (ind.rsi < 45) bearishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) indicates weakness / distribution`);
+    if (ind.rsi >= 75) bearishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) is severely overbought (reversal risk)`);
+    if (ind.rsi <= 25) bullishEvidence.push(`RSI (${ind.rsi.toFixed(1)}) is oversold (mean-reversion potential)`);
+  }
 
-  if (ind.vwap && technical.current_price > ind.vwap) bullishEvidence.push(`Price is trading above institutional VWAP (₹${ind.vwap.toFixed(2)})`);
-  if (ind.vwap && technical.current_price < ind.vwap) bearishEvidence.push(`Price is trading below institutional VWAP (₹${ind.vwap.toFixed(2)})`);
+  if (isFiniteNumber(ind.vwap) && isFiniteNumber(technical.current_price)) {
+    if (technical.current_price > ind.vwap) bullishEvidence.push(`Price is trading above institutional VWAP (₹${ind.vwap.toFixed(2)})`);
+    if (technical.current_price < ind.vwap) bearishEvidence.push(`Price is trading below institutional VWAP (₹${ind.vwap.toFixed(2)})`);
+  }
 
-  if (ind.supertrend_direction === 1) bullishEvidence.push(`Supertrend (10, 3.0) confirmed bullish trail (₹${ind.supertrend})`);
-  if (ind.supertrend_direction === -1) bearishEvidence.push(`Supertrend (10, 3.0) confirmed bearish resistance (₹${ind.supertrend})`);
+  if (ind.supertrend_direction === 1) bullishEvidence.push(`Supertrend (10, 3.0) confirmed bullish trail (${formatCurrencyInr(ind.supertrend, 2)})`);
+  if (ind.supertrend_direction === -1) bearishEvidence.push(`Supertrend (10, 3.0) confirmed bearish resistance (${formatCurrencyInr(ind.supertrend, 2)})`);
 
-  if (ind.macd_hist && ind.macd_hist > 0) bullishEvidence.push(`MACD histogram positive expansion (+${ind.macd_hist.toFixed(2)})`);
-  if (ind.macd_hist && ind.macd_hist < 0) bearishEvidence.push(`MACD histogram negative divergence (${ind.macd_hist.toFixed(2)})`);
+  if (isFiniteNumber(ind.macd_hist)) {
+    if (ind.macd_hist > 0) bullishEvidence.push(`MACD histogram positive expansion (+${ind.macd_hist.toFixed(2)})`);
+    if (ind.macd_hist < 0) bearishEvidence.push(`MACD histogram negative divergence (${ind.macd_hist.toFixed(2)})`);
+  }
 
   return (
     <div className="bg-background-card border border-background-border rounded p-4 space-y-4 font-mono text-xs">
@@ -66,7 +72,7 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
         </div>
         <div className="flex items-center space-x-2">
           <span className="text-[10px] text-terminal-dim">Confidence:</span>
-          <span className="text-brand font-bold">{signalStrength.toFixed(0)}%</span>
+          <span className="text-brand font-bold">{formatFiniteNumber(technical.signal_strength, 0, 'N/A')}%</span>
         </div>
       </div>
 
@@ -96,7 +102,7 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
         <div className="bg-background p-2 rounded border border-background-border">
           <span className="text-terminal-dim block text-[10px]">VOLUME FLOW</span>
           <span className="font-bold text-terminal-text">
-            {technical.volume_classification}
+            {technical.volume_classification || 'NORMAL'}
           </span>
         </div>
       </div>
@@ -106,16 +112,16 @@ export const AIChartAnalysisPanel: React.FC<AIChartAnalysisPanelProps> = ({
         <div>
           <span className="text-[10px] text-terminal-dim block uppercase">Consensus Recommendation</span>
           <span className={`text-base font-bold ${isBull ? 'text-bullish' : (isBear ? 'text-bearish' : 'text-terminal-muted')}`}>
-            {technical.overall_signal}
+            {overallSignal}
           </span>
         </div>
 
         {decision && (
           <div className="text-right text-[11px]">
             <span className="text-terminal-dim block">SUGGESTED SL / TARGET</span>
-            <span className="text-bearish font-bold">SL: ₹{decision.stop_loss.toFixed(2)}</span>
+            <span className="text-bearish font-bold">SL: {formatCurrencyInr(decision.stop_loss, 2)}</span>
             <span className="text-terminal-dim mx-1">|</span>
-            <span className="text-bullish font-bold">TP: ₹{decision.target_price.toFixed(2)}</span>
+            <span className="text-bullish font-bold">TP: {formatCurrencyInr(decision.target_price, 2)}</span>
           </div>
         )}
       </div>

@@ -8,6 +8,8 @@ import { WorkstationDashboardSummary } from '../../types';
 
 interface WorkstationOverviewProps {
   summary: WorkstationDashboardSummary | null;
+  isLoading?: boolean;
+  error?: string | null;
   onRefresh: () => void;
   onNavigateTab: (tab: any) => void;
   onTriggerKillSwitch: () => void;
@@ -19,6 +21,8 @@ interface WorkstationOverviewProps {
 
 export const WorkstationOverview: React.FC<WorkstationOverviewProps> = ({
   summary,
+  isLoading = false,
+  error = null,
   onRefresh,
   onNavigateTab,
   onTriggerKillSwitch,
@@ -31,6 +35,29 @@ export const WorkstationOverview: React.FC<WorkstationOverviewProps> = ({
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
   if (!summary) {
+    if (!isLoading) {
+      return (
+        <div className="flex flex-col items-center justify-center p-6 bg-slate-900 border border-slate-800 rounded-xl text-center space-y-3">
+          <AlertTriangle className="w-6 h-6 text-amber-400" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-white">
+              Unified Workstation Telemetry Unavailable (READ_ONLY_EDUCATIONAL)
+            </p>
+            <p className="text-xs text-slate-400 max-w-lg">
+              {error || 'No live option-chain or workstation telemetry was returned by the backend. No expiry dates or market prices are fabricated.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="flex items-center justify-center h-64 bg-slate-900 border border-slate-800 rounded-xl">
         <div className="flex items-center gap-3 text-slate-400">

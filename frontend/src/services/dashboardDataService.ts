@@ -161,6 +161,7 @@ class DashboardDataService {
   private rateLimitedUntil = 0;
   private channel: BroadcastChannel | null = null;
   private visibilityBound = false;
+  private readonly tabId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   constructor() {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -172,6 +173,7 @@ class DashboardDataService {
             this.snapshot = msg.payload;
             this.emit();
           } else if (msg?.type === 'SESSION_LOGOUT') {
+            if (msg.senderTabId && msg.senderTabId === this.tabId) return;
             this.stop();
             this.authExpiredListeners.forEach((cb) => cb('Signed out from another tab.'));
           }
@@ -203,7 +205,7 @@ class DashboardDataService {
 
   public broadcastLogout(): void {
     try {
-      this.channel?.postMessage({ type: 'SESSION_LOGOUT' });
+      this.channel?.postMessage({ type: 'SESSION_LOGOUT', senderTabId: this.tabId });
     } catch {
       // Ignore broadcast errors
     }

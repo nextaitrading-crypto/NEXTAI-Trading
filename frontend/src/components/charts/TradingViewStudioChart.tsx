@@ -5,6 +5,7 @@ import {
   CrosshairMode, ColorType, LineStyle
 } from 'lightweight-charts';
 import { Candle, Quote } from '../../types';
+import { formatCurrencyInr, formatFiniteNumber, isFiniteNumber } from '../../lib/numberFormat';
 import {
   IndicatorConfig, calculateEMA, calculateSMA, calculateSupertrend,
   calculateBollingerBands, calculateVWAP, calculateRSI, calculateMACD,
@@ -414,15 +415,22 @@ export const TradingViewStudioChart: React.FC<TradingViewStudioChartProps> = ({
 
   // Current display metrics (from hover or latest candle)
   const lastBar = formattedCandles[formattedCandles.length - 1];
+  const lastCloseVal = lastBar
+    ? (isFiniteNumber(quote?.current_price) ? quote.current_price : lastBar.close)
+    : NaN;
   const activeMetrics = hoverData || (lastBar ? {
     time: new Date(Number(lastBar.time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
     open: lastBar.open,
     high: lastBar.high,
     low: lastBar.low,
-    close: quote?.current_price || lastBar.close,
+    close: lastCloseVal,
     volume: lastBar.volume,
-    change: Math.round(((quote?.current_price || lastBar.close) - lastBar.open) * 100) / 100,
-    changePct: Math.round(((((quote?.current_price || lastBar.close) - lastBar.open) / lastBar.open) * 100) * 100) / 100
+    change: isFiniteNumber(lastCloseVal) && isFiniteNumber(lastBar.open)
+      ? Math.round((lastCloseVal - lastBar.open) * 100) / 100
+      : null,
+    changePct: isFiniteNumber(lastCloseVal) && isFiniteNumber(lastBar.open) && lastBar.open !== 0
+      ? Math.round((((lastCloseVal - lastBar.open) / lastBar.open) * 100) * 100) / 100
+      : null,
   } : null);
 
   return (
@@ -438,20 +446,20 @@ export const TradingViewStudioChart: React.FC<TradingViewStudioChartProps> = ({
           {activeMetrics ? (
             <div className="flex flex-wrap items-center space-x-2 text-[11px]">
               <span className="text-terminal-dim">O:</span>
-              <span className="text-terminal-text">₹{activeMetrics.open?.toFixed(2)}</span>
+              <span className="text-terminal-text">{formatCurrencyInr(activeMetrics.open, 2)}</span>
               <span className="text-terminal-dim">H:</span>
-              <span className="text-bullish font-medium">₹{activeMetrics.high?.toFixed(2)}</span>
+              <span className="text-bullish font-medium">{formatCurrencyInr(activeMetrics.high, 2)}</span>
               <span className="text-terminal-dim">L:</span>
-              <span className="text-bearish font-medium">₹{activeMetrics.low?.toFixed(2)}</span>
+              <span className="text-bearish font-medium">{formatCurrencyInr(activeMetrics.low, 2)}</span>
               <span className="text-terminal-dim">C:</span>
-              <span className="font-bold text-white">₹{activeMetrics.close?.toFixed(2)}</span>
+              <span className="font-bold text-white">{formatCurrencyInr(activeMetrics.close, 2)}</span>
               <span className={`font-bold ${
-                (activeMetrics.change || 0) >= 0 ? 'text-bullish' : 'text-bearish'
+                (activeMetrics.change ?? 0) >= 0 ? 'text-bullish' : 'text-bearish'
               }`}>
-                {(activeMetrics.change || 0) >= 0 ? '+' : ''}{activeMetrics.change?.toFixed(2)} ({(activeMetrics.changePct || 0) >= 0 ? '+' : ''}{activeMetrics.changePct?.toFixed(2)}%)
+                {(activeMetrics.change ?? 0) >= 0 ? '+' : ''}{formatFiniteNumber(activeMetrics.change, 2)} ({(activeMetrics.changePct ?? 0) >= 0 ? '+' : ''}{formatFiniteNumber(activeMetrics.changePct, 2)}%)
               </span>
               <span className="text-terminal-dim pl-1">Vol:</span>
-              <span className="text-terminal-muted">{activeMetrics.volume?.toLocaleString()}</span>
+              <span className="text-terminal-muted">{isFiniteNumber(activeMetrics.volume) ? activeMetrics.volume.toLocaleString() : 'N/A'}</span>
             </div>
           ) : (
             <span className="text-terminal-dim text-[11px]">Awaiting historical bars...</span>

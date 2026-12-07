@@ -8,6 +8,7 @@ import {
   Cpu, Bell
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { fetchOptionExpiriesSafely } from '../../services/optionChainLoader';
 import {
   NiftyOptionChainSnapshot,
   ArchiverStatus,
@@ -112,15 +113,21 @@ export const NiftyOptionChainPage: React.FC = () => {
 
   // Load available expiries
   const loadExpiries = useCallback(async () => {
-    try {
-      const dates = await api.getNiftyExpiries();
-      setExpiries(dates);
-      if (dates.length > 0 && !selectedExpiry) {
-        setSelectedExpiry(dates[0]);
-      }
-    } catch (err: any) {
-      console.error('Failed to load expiries:', err);
-      setError('Could not load NIFTY option expiry dates.');
+    setIsLoading(true);
+    setError(null);
+    const res = await fetchOptionExpiriesSafely(
+      () => api.getNiftyExpiries(),
+      selectedExpiry
+    );
+    setExpiries(res.expiries);
+    if (res.selectedExpiry && res.selectedExpiry !== selectedExpiry) {
+      setSelectedExpiry(res.selectedExpiry);
+    }
+    if (res.error) {
+      setError(res.error);
+      setIsLoading(false);
+    } else if (!res.selectedExpiry) {
+      setIsLoading(false);
     }
   }, [selectedExpiry]);
 
@@ -474,7 +481,7 @@ export const NiftyOptionChainPage: React.FC = () => {
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {/* View Mode Toggle */}
           <div className="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700 flex-wrap">
             <button
@@ -600,7 +607,7 @@ export const NiftyOptionChainPage: React.FC = () => {
 
           {/* Manual Refresh Button */}
           <button
-            onClick={loadData}
+            onClick={() => (selectedExpiry ? loadData() : loadExpiries())}
             disabled={isLoading}
             className="p-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-700 text-slate-300 hover:text-white transition disabled:opacity-50"
             title="Refresh Options Data"
@@ -609,6 +616,28 @@ export const NiftyOptionChainPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Unavailable / Error State Banner with Retry */}
+      {error && (
+        <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-200">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-amber-300">Option Chain Data Unavailable (READ_ONLY_EDUCATIONAL)</p>
+              <p className="mt-0.5 text-amber-200/90">{error}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => (selectedExpiry ? loadData() : loadExpiries())}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Unconfigured Provider Notice */}
       {chain && chain.data_quality === 'NOT_CONFIGURED' && (
@@ -692,7 +721,9 @@ export const NiftyOptionChainPage: React.FC = () => {
       {activeTab === 'overview' && (
         <WorkstationOverview
           summary={workstationSummary}
-          onRefresh={loadData}
+          isLoading={isLoading}
+          error={error}
+          onRefresh={() => (selectedExpiry ? loadData() : loadExpiries())}
           onNavigateTab={setActiveTab}
           onTriggerKillSwitch={handleTriggerKillSwitch}
           onEmergencyClosePositions={handleEmergencyClosePositions}
