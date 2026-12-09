@@ -517,4 +517,53 @@ export const api = {
     fetchJson<any>('/paper-ledger/reset', {
       method: 'POST',
     }),
+
+  // Phase 61.2 Real News & Global Events Intelligence Engine
+  getNewsIntelCategories: () => fetchJson<any>('/news-intel/categories'),
+  getNewsIntelFeed: (params?: Record<string, string | number | undefined>) => {
+    const qs = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '' && v !== 'ALL') qs.set(k, String(v));
+      });
+    }
+    const q = qs.toString();
+    return fetchJson<any>(`/news-intel/feed${q ? `?${q}` : ''}`);
+  },
+  getNewsIntelEvents: (params?: Record<string, string | number | undefined>) => {
+    const qs = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '' && v !== 'ALL') qs.set(k, String(v));
+      });
+    }
+    const q = qs.toString();
+    return fetchJson<any>(`/news-intel/events${q ? `?${q}` : ''}`);
+  },
+  getNewsIntelSocial: (params?: Record<string, string | number | undefined>) => {
+    const qs = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '' && v !== 'ALL') qs.set(k, String(v));
+      });
+    }
+    const q = qs.toString();
+    return fetchJson<any>(`/news-intel/social${q ? `?${q}` : ''}`);
+  },
+  getNewsIntelProviders: () => fetchJson<any>('/news-intel/providers'),
+  triggerNewsIntelCollect: () =>
+    fetchJson<any>('/news-intel/collect', {
+      method: 'POST',
+    }),
+  getNewsIntelPreferences: () => fetchJson<any>('/news-intel/preferences'),
+  saveNewsIntelPreferences: (payload: {
+    preferredCategories?: string[];
+    preferredRegions?: string[];
+    preferredPublishers?: string[];
+    savedClusterIds?: string[];
+  }) =>
+    fetchJson<any>('/news-intel/preferences', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

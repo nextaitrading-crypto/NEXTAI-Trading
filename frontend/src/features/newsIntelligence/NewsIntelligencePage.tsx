@@ -1,135 +1,170 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Newspaper,
   Globe,
-  Landmark,
   MessageSquare,
   ShieldCheck,
-  FileText,
-  History,
+  Server,
   Search,
-  Download,
   ExternalLink,
   AlertTriangle,
-  CheckCircle2,
   Clock,
-  Info,
   RefreshCw,
+  Bookmark,
+  CheckCircle2,
+  Info,
 } from 'lucide-react';
+import { api } from '../../services/api';
 import {
-  buildEventResearchMarkdown,
-  buildNewsSnapshotCsv,
-  newsHistoryService,
-} from '../../services/newsIntelligence/newsHistoryService';
-import { buildNewsIntelligenceSnapshot } from '../../services/newsIntelligence/newsIntelligenceService';
-import { attemptExternalNewsFetch } from '../../services/newsIntelligence/newsSourceService';
-import type {
-  NewsCategory,
-  NewsHistoryEntry,
-  NewsSectionId,
-  VerificationStatus,
-} from '../../services/newsIntelligence/types';
+  GLOBAL_EVENT_CATEGORIES,
+  loadLiveNewsWorkspace,
+  type LiveEventCluster,
+  type LiveNewsArticle,
+  type LiveNewsWorkspacePayload,
+  type LiveVerificationStatus,
+} from '../../services/newsIntelligence/newsIntelApiService';
 
-const SECTION_TABS: { id: NewsSectionId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'overview', label: 'News Overview', icon: Newspaper },
+type WorkspaceTab = 'feed' | 'timeline' | 'social' | 'verification' | 'providers';
+
+const TABS: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'feed', label: 'Global News Feed', icon: Newspaper },
   { id: 'timeline', label: 'Global Events Timeline', icon: Globe },
-  { id: 'economic_policy', label: 'Economic & Policy News', icon: Landmark },
-  { id: 'social_research', label: 'Public Social Research', icon: MessageSquare },
+  { id: 'social', label: 'Public Social Research', icon: MessageSquare },
   { id: 'verification', label: 'Source Verification', icon: ShieldCheck },
-  { id: 'reports', label: 'Event Research Reports', icon: FileText },
-  { id: 'history', label: 'News History', icon: History },
+  { id: 'providers', label: 'Providers & Health', icon: Server },
 ];
 
-const CATEGORY_OPTIONS: Array<{ id: NewsCategory | 'ALL'; label: string }> = [
-  { id: 'ALL', label: 'All Categories' },
-  { id: 'GLOBAL_EVENTS', label: 'Global Events' },
-  { id: 'ECONOMY_BUSINESS', label: 'Economy & Business' },
-  { id: 'GOVERNMENT_POLICY', label: 'Government & Policy' },
-  { id: 'GEOPOLITICAL', label: 'Geopolitical Developments' },
-  { id: 'TECHNOLOGY', label: 'Technology' },
-  { id: 'FINANCIAL_MARKETS', label: 'Financial & Markets' },
+const VERIFICATION_STATUSES: LiveVerificationStatus[] = [
+  'VERIFIED_BY_MULTIPLE_SOURCES',
+  'SINGLE_SOURCE_REPORT',
+  'DEVELOPING',
+  'UNVERIFIED_CLAIM',
+  'DISPUTED',
+  'OUTDATED',
 ];
 
-const VERIFICATION_OPTIONS: Array<{ id: VerificationStatus | 'ALL'; label: string }> = [
-  { id: 'ALL', label: 'All Verification States' },
-  { id: 'CONFIRMED_BY_MULTIPLE_SOURCES', label: 'CONFIRMED_BY_MULTIPLE_SOURCES' },
-  { id: 'SINGLE_SOURCE_REPORT', label: 'SINGLE_SOURCE_REPORT' },
-  { id: 'CONFLICTING_REPORTS', label: 'CONFLICTING_REPORTS' },
-  { id: 'UNVERIFIED_CLAIM', label: 'UNVERIFIED_CLAIM' },
-];
-
-function triggerDownload(content: string, filename: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function verificationBadgeClass(status: VerificationStatus): string {
+function badgeClass(status: string): string {
   switch (status) {
-    case 'CONFIRMED_BY_MULTIPLE_SOURCES':
-      return 'bg-emerald-950/50 text-emerald-300 border-emerald-500/30';
+    case 'VERIFIED_BY_MULTIPLE_SOURCES':
+    case 'CONNECTED':
+      return 'bg-emerald-950/60 text-emerald-300 border-emerald-500/30';
     case 'SINGLE_SOURCE_REPORT':
-      return 'bg-cyan-950/50 text-cyan-300 border-cyan-500/30';
-    case 'CONFLICTING_REPORTS':
-      return 'bg-amber-950/50 text-amber-300 border-amber-500/30';
-    case 'UNVERIFIED_CLAIM':
+    case 'DEVELOPING':
+      return 'bg-cyan-950/60 text-cyan-300 border-cyan-500/30';
+    case 'DISPUTED':
+    case 'CONFIG_REQUIRED':
+    case 'DEGRADED':
+      return 'bg-amber-950/60 text-amber-300 border-amber-500/30';
+    case 'OUTDATED':
+      return 'bg-slate-800 text-slate-300 border-slate-600';
     default:
-      return 'bg-rose-950/50 text-rose-300 border-rose-500/30';
+      return 'bg-rose-950/60 text-rose-300 border-rose-500/30';
   }
 }
 
+function formatUtc(iso?: string | null): string {
+  if (!iso) return 'Unavailable';
+  return `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+function categoryLabel(id: string): string {
+  return GLOBAL_EVENT_CATEGORIES.find((c) => c.id === id)?.label || id;
+}
+
 export const NewsIntelligencePage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<NewsSectionId>('overview');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<NewsCategory | 'ALL'>('ALL');
-  const [verificationFilter, setVerificationFilter] = useState<VerificationStatus | 'ALL'>('ALL');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [selectedEventId, setSelectedEventId] = useState<string>('');
-  const [apiNotice, setApiNotice] = useState<string | null>(null);
-  const [history, setHistory] = useState<NewsHistoryEntry[]>(() => newsHistoryService.getEntries());
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('feed');
+  const [category, setCategory] = useState('ALL');
+  const [region, setRegion] = useState('ALL');
+  const [country, setCountry] = useState('ALL');
+  const [publisher, setPublisher] = useState('ALL');
+  const [verificationStatus, setVerificationStatus] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [search, setSearch] = useState('');
+
+  const [data, setData] = useState<LiveNewsWorkspacePayload>({
+    backendAvailable: true,
+    articles: [],
+    events: [],
+    socialPosts: [],
+    providers: [],
+    savedClusterIds: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [collecting, setCollecting] = useState(false);
+  const [collectNotice, setCollectNotice] = useState<string | null>(null);
+  const [selectedClusterId, setSelectedClusterId] = useState<string>('');
+
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    const res = await loadLiveNewsWorkspace({
+      category,
+      region,
+      country,
+      publisher,
+      verificationStatus,
+      search,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+    });
+    setData(res);
+    setLoading(false);
+  }, [category, region, country, publisher, verificationStatus, search, dateFrom, dateTo]);
 
   useEffect(() => {
-    return newsHistoryService.subscribe(setHistory);
-  }, []);
+    void refreshData();
+  }, [refreshData]);
 
-  const snapshot = useMemo(
-    () =>
-      buildNewsIntelligenceSnapshot({
-        category: categoryFilter,
-        verificationStatus: verificationFilter,
-        searchQuery,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-      }),
-    [categoryFilter, verificationFilter, searchQuery, startDate, endDate]
-  );
-
-  const selectedEvent = useMemo(
-    () => snapshot.events.find((e) => e.eventId === selectedEventId) || snapshot.events[0],
-    [snapshot.events, selectedEventId]
-  );
-
-  const economicPolicyArticles = useMemo(
-    () =>
-      snapshot.articles.filter(
-        (a) =>
-          a.category === 'ECONOMY_BUSINESS' ||
-          a.category === 'GOVERNMENT_POLICY' ||
-          a.category === 'FINANCIAL_MARKETS'
-      ),
-    [snapshot.articles]
-  );
-
-  const handleCheckExternalSources = () => {
-    const res = attemptExternalNewsFetch(false);
-    setApiNotice(res.reason);
-    newsHistoryService.record('API_UNAVAILABLE', res.reason, 'ILLUSTRATIVE_SAMPLE_DATA');
+  const handleCollectLive = async () => {
+    setCollecting(true);
+    setCollectNotice(null);
+    try {
+      const res = await api.triggerNewsIntelCollect();
+      setCollectNotice(
+        res?.status === 'COOLDOWN_ACTIVE'
+          ? res.message
+          : `Sync ${res?.status || 'DONE'}: ${res?.articlesInserted ?? 0} new articles, ${res?.duplicatesSkipped ?? 0} duplicates skipped, ${res?.socialPostsInserted ?? 0} social discussions (${res?.connectedProviders ?? 0}/${res?.totalProviders ?? 0} providers connected).`
+      );
+      await refreshData();
+    } catch (err: any) {
+      setCollectNotice(`Live sync failed: ${err?.message || 'Backend collection error'}`);
+    } finally {
+      setCollecting(false);
+    }
   };
+
+  const handleToggleSaveCluster = async (clusterId: string) => {
+    const exists = data.savedClusterIds.includes(clusterId);
+    const next = exists
+      ? data.savedClusterIds.filter((id) => id !== clusterId)
+      : [...data.savedClusterIds, clusterId];
+    setData((prev) => ({ ...prev, savedClusterIds: next }));
+    try {
+      await api.saveNewsIntelPreferences({ savedClusterIds: next });
+    } catch {
+      // Keep UI responsive even if offline
+    }
+  };
+
+  const regionOptions = useMemo(
+    () => Array.from(new Set(data.articles.map((a) => a.region).filter(Boolean))).sort(),
+    [data.articles]
+  );
+  const countryOptions = useMemo(
+    () => Array.from(new Set(data.articles.map((a) => a.country).filter(Boolean))).sort(),
+    [data.articles]
+  );
+  const publisherOptions = useMemo(
+    () => Array.from(new Set(data.articles.map((a) => a.publisher).filter(Boolean))).sort(),
+    [data.articles]
+  );
+
+  const selectedCluster: LiveEventCluster | undefined = useMemo(
+    () => data.events.find((e) => e.clusterId === selectedClusterId) || data.events[0],
+    [data.events, selectedClusterId]
+  );
+
+  const connectedCount = data.providers.filter((p) => p.status === 'CONNECTED').length;
 
   return (
     <div className="p-4 sm:p-6 space-y-4 max-w-full overflow-x-hidden">
@@ -140,52 +175,151 @@ export const NewsIntelligencePage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
                 <Newspaper className="w-5 h-5 text-cyan-400" />
-                News & Global Events Intelligence
+                Global News & Events Research Engine
               </h2>
               <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-500/30 font-mono">
                 READ_ONLY_EDUCATIONAL
               </span>
-              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950/50 text-amber-300 border border-amber-500/30 font-mono">
-                {snapshot.sourceStatus.origin}
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded border font-mono ${
+                  data.backendAvailable
+                    ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/30'
+                    : 'bg-rose-950/50 text-rose-300 border-rose-500/30'
+                }`}
+              >
+                {data.backendAvailable ? 'PUBLIC_RSS_AND_OPEN_APIS · BACKEND_POSTGRESQL' : 'BACKEND_UNAVAILABLE'}
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              {snapshot.sourceStatus.availabilityNote}
+              Source-attributed global news, official releases, clustered timelines, and separate unverified social discussions. Automated verification is an evidence check — not human fact-checking or trading advice.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <span className="text-[11px] font-mono text-slate-400 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 inline-flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-cyan-400" />
-              Last Update: {snapshot.sourceStatus.lastUpdatedIso.slice(0, 16).replace('T', ' ')} UTC
+            <span className="text-[11px] font-mono text-slate-300 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 inline-flex items-center gap-1.5">
+              <Server className="w-3.5 h-3.5 text-cyan-400" />
+              Providers Connected: {connectedCount}/{data.providers.length || 0}
             </span>
             <button
               type="button"
-              onClick={handleCheckExternalSources}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              onClick={handleCollectLive}
+              disabled={collecting}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Check External Feed Status
+              <RefreshCw className={`w-3.5 h-3.5 ${collecting ? 'animate-spin' : ''}`} />
+              {collecting ? 'Syncing Public Feeds...' : 'Sync Live Public Sources'}
             </button>
           </div>
         </div>
 
-        <div className="text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2 flex items-start gap-2">
-          <Info className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
-          <span>{snapshot.sourceStatus.requiredCredentialsNote}</span>
-        </div>
-
-        {apiNotice && (
-          <div className="text-xs text-amber-200 bg-amber-950/30 border border-amber-500/30 rounded-lg px-3 py-2 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>{apiNotice}</span>
+        {collectNotice && (
+          <div className="text-xs bg-slate-950 border border-cyan-500/30 text-cyan-200 rounded-lg px-3 py-2 flex items-center gap-2">
+            <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span>{collectNotice}</span>
           </div>
         )}
+
+        {!data.backendAvailable && (
+          <div className="text-xs bg-rose-950/30 border border-rose-500/30 text-rose-200 rounded-lg px-3 py-2 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>
+              Live News Intelligence backend route is unavailable ({data.errorMessage || 'Authentication or route required'}). No fabricated news articles are displayed.
+            </span>
+          </div>
+        )}
+
+        {/* Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2 pt-1">
+          <div className="relative xl:col-span-2">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search headlines, summaries, publishers..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+            />
+          </div>
+          <select
+            aria-label="Category filter"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All 12 Global Categories</option>
+            {GLOBAL_EVENT_CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>{c.label}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Region filter"
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All Regions</option>
+            {regionOptions.map((r) => (
+              <option key={r} value={r}>{r}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Country filter"
+            value={country}
+            onChange={(e) => setCountry(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All Countries</option>
+            {countryOptions.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Publisher filter"
+            value={publisher}
+            onChange={(e) => setPublisher(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All Publishers</option>
+            {publisherOptions.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Verification status filter"
+            value={verificationStatus}
+            onChange={(e) => setVerificationStatus(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All Verification States</option>
+            {VERIFICATION_STATUSES.map((vs) => (
+              <option key={vs} value={vs}>{vs}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-400">Date Range:</span>
+          <input
+            type="date"
+            aria-label="Date from"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
+          />
+          <span className="text-slate-500">to</span>
+          <input
+            type="date"
+            aria-label="Date to"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
+          />
+        </div>
       </div>
 
-      {/* Section Tabs */}
-      <div className="flex flex-wrap gap-1.5 bg-slate-900/60 border border-slate-800 rounded-xl p-2">
-        {SECTION_TABS.map((tab) => {
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2">
+        {TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
@@ -193,10 +327,10 @@ export const NewsIntelligencePage: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                 active
-                  ? 'bg-cyan-600 text-white'
-                  : 'bg-slate-950/70 text-slate-300 hover:text-white border border-slate-800'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                  : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border border-slate-800'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -206,508 +340,273 @@ export const NewsIntelligencePage: React.FC = () => {
         })}
       </div>
 
-      {/* Search & Filters */}
-      {activeTab !== 'history' && (
-        <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          <div className="relative lg:col-span-2">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search headlines, events, sources, or social posts..."
-              className="w-full rounded-lg bg-slate-950 border border-slate-800 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-600"
-            />
-          </div>
-          <select
-            aria-label="Category Filter"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as NewsCategory | 'ALL')}
-            className="rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-white"
-          >
-            {CATEGORY_OPTIONS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Verification Filter"
-            value={verificationFilter}
-            onChange={(e) => setVerificationFilter(e.target.value as VerificationStatus | 'ALL')}
-            className="rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-white"
-          >
-            {VERIFICATION_OPTIONS.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.label}
-              </option>
-            ))}
-          </select>
-          <div className="flex items-center gap-1.5">
-            <input
-              type="date"
-              aria-label="Start Date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full min-w-0 rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-[11px] text-white"
-            />
-            <input
-              type="date"
-              aria-label="End Date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full min-w-0 rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-[11px] text-white"
-            />
-          </div>
+      {loading && (
+        <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-400">
+          Loading persisted Global News & Events Intelligence...
         </div>
       )}
 
-      {/* TAB 1: NEWS OVERVIEW */}
-      {activeTab === 'overview' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5">
-              <p className="text-[11px] text-slate-400">Grouped Global Events</p>
-              <p className="text-2xl font-bold text-white mt-1">{snapshot.events.length}</p>
-              <p className="text-[10px] text-cyan-300 font-mono mt-1">
-                {snapshot.articles.length} news articles
-              </p>
+      {/* A. Global News Feed */}
+      {!loading && activeTab === 'feed' && (
+        <div className="space-y-3">
+          {data.articles.length === 0 ? (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center space-y-2">
+              <p className="text-sm text-slate-300 font-medium">No retrieved news articles match the current filters.</p>
+              <p className="text-xs text-slate-400">Click "Sync Live Public Sources" to collect latest authentic RSS and open-API articles into PostgreSQL.</p>
             </div>
-            <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5">
-              <p className="text-[11px] text-slate-400">Confirmed (Multi-Source)</p>
-              <p className="text-2xl font-bold text-emerald-400 mt-1">
-                {
-                  snapshot.events.filter(
-                    (e) => e.verificationStatus === 'CONFIRMED_BY_MULTIPLE_SOURCES'
-                  ).length
-                }
-              </p>
-              <p className="text-[10px] text-slate-400 font-mono mt-1">≥ 2 distinct verified sources</p>
-            </div>
-            <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5">
-              <p className="text-[11px] text-slate-400">Conflicting / Unverified</p>
-              <p className="text-2xl font-bold text-amber-400 mt-1">
-                {
-                  snapshot.events.filter(
-                    (e) =>
-                      e.verificationStatus === 'CONFLICTING_REPORTS' ||
-                      e.verificationStatus === 'UNVERIFIED_CLAIM'
-                  ).length
-                }
-              </p>
-              <p className="text-[10px] text-slate-400 font-mono mt-1">Requires corroboration</p>
-            </div>
-            <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5">
-              <p className="text-[11px] text-slate-400">Public Social & Duplicates</p>
-              <p className="text-2xl font-bold text-white mt-1">{snapshot.socialPosts.length}</p>
-              <p className="text-[10px] text-slate-400 font-mono mt-1">
-                {snapshot.duplicateArticlesDetected + snapshot.duplicatePostsDetected} duplicates flagged
-              </p>
-            </div>
-          </div>
+          ) : (
+            data.articles.map((art: LiveNewsArticle) => (
+              <div key={art.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-[10px] px-2 py-0.5 rounded border font-mono ${badgeClass(art.verificationStatus)}`}>
+                      {art.verificationStatus}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                      {categoryLabel(art.category)}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">
+                      {art.country} · {art.region}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-400">{art.publisher}</span>
+                </div>
 
-          {/* Articles List */}
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-white">
-              Collected News Articles ({snapshot.articles.length})
-            </h3>
-            {snapshot.articles.length === 0 ? (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-400">
-                No news articles match your current search or date filters.
+                <h3 className="text-sm sm:text-base font-semibold text-white">{art.headline}</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">{art.summary}</p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span><Clock className="w-3 h-3 inline mr-1" />Published: {formatUtc(art.publishedAt)}</span>
+                    <span>Retrieved: {formatUtc(art.retrievedAt)}</span>
+                    <span>Attribution: {art.originalSourceAttribution}</span>
+                  </div>
+                  <a
+                    href={art.originalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-medium"
+                  >
+                    Original Article <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               </div>
-            ) : (
-              snapshot.articles.map((art) => (
-                <article
-                  key={art.id}
-                  className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2"
-                >
+            ))
+          )}
+        </div>
+      )}
+
+      {/* B. Global Events Timeline */}
+      {!loading && activeTab === 'timeline' && (
+        <div className="space-y-3">
+          {data.events.length === 0 ? (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-400">
+              No clustered global events stored yet. Trigger "Sync Live Public Sources" to cluster incoming coverage.
+            </div>
+          ) : (
+            data.events.map((evt) => {
+              const isSaved = data.savedClusterIds.includes(evt.clusterId);
+              return (
+                <div key={evt.clusterId} className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px]">
-                        {art.category}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`text-[10px] px-2 py-0.5 rounded border font-mono ${badgeClass(evt.verificationStatus)}`}>
+                        {evt.verificationStatus}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-950 text-slate-300 border border-slate-700 font-mono text-[10px]">
-                        {art.sourceType}
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                        {categoryLabel(evt.category)}
                       </span>
-                      {art.isDuplicate && (
-                        <span className="px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-500/30 font-mono text-[10px]">
-                          DUPLICATE_STORY
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      Published: {art.publishedAtIso}
-                      {art.eventAtIso ? ` · Event: ${art.eventAtIso}` : ''}
-                    </span>
-                  </div>
-                  <h4 className="text-sm font-semibold text-white">{art.headline}</h4>
-                  <p className="text-xs text-slate-300">{art.summary}</p>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
-                    <span>
-                      Source: <strong className="text-slate-200">{art.sourceName}</strong> ({art.origin})
-                    </span>
-                    <a
-                      href={art.originalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
-                    >
-                      Original Source <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                </article>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: GLOBAL EVENTS TIMELINE */}
-      {activeTab === 'timeline' && (
-        <div className="space-y-4">
-          {snapshot.events.map((evt) => (
-            <div
-              key={evt.eventId}
-              className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px]">
-                      {evt.category}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded border font-mono text-[10px] ${verificationBadgeClass(
-                        evt.verificationStatus
-                      )}`}
-                    >
-                      {evt.verificationStatus}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {evt.distinctVerifiedSourceCount} verified source(s) · {evt.duplicateCount} duplicate(s)
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-bold text-white">{evt.title}</h3>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-                <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
-                  <span className="text-[10px] font-semibold uppercase text-cyan-300">What Happened</span>
-                  <p className="text-slate-300">{evt.whatHappened}</p>
-                </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
-                  <span className="text-[10px] font-semibold uppercase text-emerald-300">Why It Matters</span>
-                  <p className="text-slate-300">{evt.whyItMatters}</p>
-                </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
-                  <span className="text-[10px] font-semibold uppercase text-amber-300">
-                    What Remains Uncertain
-                  </span>
-                  <p className="text-slate-300">{evt.whatRemainsUncertain}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-                <div className="bg-emerald-950/15 border border-emerald-500/25 rounded-lg p-2.5 space-y-1">
-                  <span className="text-[10px] font-semibold uppercase text-emerald-300">
-                    Confirmed Facts
-                  </span>
-                  <ul className="list-disc list-inside space-y-0.5 text-slate-200">
-                    {evt.confirmedFacts.length > 0 ? (
-                      evt.confirmedFacts.map((f, i) => <li key={i}>{f}</li>)
-                    ) : (
-                      <li>No corroborated facts verified yet.</li>
-                    )}
-                  </ul>
-                </div>
-                <div className="bg-indigo-950/15 border border-indigo-500/25 rounded-lg p-2.5 space-y-1">
-                  <span className="text-[10px] font-semibold uppercase text-indigo-300">
-                    Analysis & Unverified Public Commentary
-                  </span>
-                  <ul className="list-disc list-inside space-y-0.5 text-slate-200">
-                    {evt.analysisAndSpeculation.length > 0 ? (
-                      evt.analysisAndSpeculation.map((a, i) => <li key={i}>{a}</li>)
-                    ) : (
-                      <li>No public commentary or analysis recorded.</li>
-                    )}
-                  </ul>
-                </div>
-              </div>
-
-              {evt.conflictingAccounts.length > 0 && (
-                <div className="bg-amber-950/20 border border-amber-500/30 rounded-lg p-2.5 text-xs space-y-1">
-                  <span className="text-[10px] font-semibold uppercase text-amber-300">
-                    Conflicting Accounts (No Conclusion Invented)
-                  </span>
-                  <ul className="list-disc list-inside space-y-0.5 text-amber-200">
-                    {evt.conflictingAccounts.map((c, i) => (
-                      <li key={i}>{c}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <span className="text-[10px] font-semibold uppercase text-slate-400">
-                  Chronological Event Timeline
-                </span>
-                <div className="space-y-1">
-                  {evt.timeline.map((tl, i) => (
-                    <div
-                      key={i}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-slate-950/60 border border-slate-800 rounded px-2.5 py-1.5 text-[11px]"
-                    >
-                      <span className="text-slate-200">
-                        <strong className="font-mono text-cyan-300">{tl.timestampIso}</strong> ·{' '}
-                        {tl.sourceName}: {tl.label}
-                      </span>
-                      <span
-                        className={`font-mono text-[10px] shrink-0 ${
-                          tl.isVerifiedReport ? 'text-emerald-400' : 'text-rose-300'
-                        }`}
-                      >
-                        {tl.isVerifiedReport ? 'VERIFIED_REPORT' : 'UNVERIFIED_PUBLIC_POST'}
+                      <span className="text-[11px] text-slate-400">
+                        {evt.distinctSourceCount} independent source(s) · {evt.articles.length} report(s)
                       </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSaveCluster(evt.clusterId)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
+                        isSaved
+                          ? 'bg-cyan-950/60 text-cyan-300 border-cyan-500/40'
+                          : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                      }`}
+                    >
+                      <Bookmark className="w-3 h-3" />
+                      {isSaved ? 'Saved' : 'Save Event'}
+                    </button>
+                  </div>
 
-      {/* TAB 3: ECONOMIC & POLICY NEWS */}
-      {activeTab === 'economic_policy' && (
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-white">
-            Economic, Business, Government Policy & Market News ({economicPolicyArticles.length})
-          </h3>
-          {economicPolicyArticles.map((art) => (
-            <div
-              key={art.id}
-              className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-1.5 text-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px]">
-                  {art.category}
-                </span>
-                <span className="text-[11px] font-mono text-slate-400">{art.publishedAtIso}</span>
-              </div>
-              <h4 className="text-sm font-semibold text-white">{art.headline}</h4>
-              <p className="text-slate-300">{art.summary}</p>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
-                <span>Source: {art.sourceName}</span>
-                <a
-                  href={art.originalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
-                >
-                  Original Link <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+                  <h3 className="text-sm sm:text-base font-semibold text-white">{evt.title}</h3>
+                  <p className="text-xs text-slate-300">{evt.verificationReason}</p>
+                  <p className="text-[11px] text-slate-500 italic">{evt.automatedNote}</p>
 
-      {/* TAB 4: PUBLIC SOCIAL RESEARCH */}
-      {activeTab === 'social_research' && (
-        <div className="space-y-3">
-          <div className="bg-rose-950/20 border border-rose-500/30 rounded-xl p-3 text-xs text-rose-200 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>
-              Public social media posts are strictly separated from verified news reporting and are labeled UNVERIFIED_PUBLIC_POST.
-            </span>
-          </div>
-          {snapshot.socialPosts.map((post) => (
-            <div
-              key={post.id}
-              className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2 text-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px]">
-                    {post.platform}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-rose-950/50 text-rose-300 border border-rose-500/30 font-mono text-[10px]">
-                    {post.verificationNote}
-                  </span>
-                  {post.isDuplicate && (
-                    <span className="px-2 py-0.5 rounded bg-amber-950/50 text-amber-300 border border-amber-500/30 font-mono text-[10px]">
-                      DUPLICATE_POST
-                    </span>
+                  <div className="flex flex-wrap gap-4 text-[11px] text-slate-400">
+                    <span>First Published: {formatUtc(evt.firstPublishedAt)}</span>
+                    <span>Last Updated: {formatUtc(evt.lastUpdatedAt)}</span>
+                    <span>Last Verified: {formatUtc(evt.lastVerifiedAt)}</span>
+                  </div>
+
+                  {evt.supportingSources.length > 0 && (
+                    <div className="pt-1 space-y-1">
+                      <div className="text-[11px] font-semibold text-emerald-300">Supporting Sources:</div>
+                      <div className="flex flex-wrap gap-2">
+                        {evt.supportingSources.map((s, idx) => (
+                          <a
+                            key={`${evt.clusterId}-sup-${idx}`}
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300 hover:border-cyan-500/40 inline-flex items-center gap-1"
+                          >
+                            {s.publisher} <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {evt.conflictingSources.length > 0 && (
+                    <div className="pt-1 space-y-1 bg-amber-950/20 border border-amber-500/30 rounded-lg p-2.5">
+                      <div className="text-[11px] font-semibold text-amber-300">Conflicting Reports Preserved:</div>
+                      {evt.conflictingSources.map((c, idx) => (
+                        <div key={`${evt.clusterId}-conf-${idx}`} className="text-[11px] text-amber-100">
+                          <span className="font-semibold">{c.publisher}:</span> {c.headline}{' '}
+                          <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-cyan-300 underline">
+                            Source
+                          </a>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">{post.postedAtIso}</span>
-              </div>
-              <p className="font-semibold text-white">{post.authorHandle}</p>
-              <p className="text-slate-200">{post.content}</p>
-              <p className="text-[11px] text-slate-400">Context: {post.contextNote}</p>
-              <a
-                href={post.originalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline"
-              >
-                Original Public Post <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-          ))}
+              );
+            })
+          )}
         </div>
       )}
 
-      {/* TAB 5: SOURCE VERIFICATION */}
-      {activeTab === 'verification' && (
+      {/* C. Public Social Research */}
+      {!loading && activeTab === 'social' && (
         <div className="space-y-3">
-          {snapshot.events.map((evt) => (
-            <div
-              key={evt.eventId}
-              className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2 text-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold text-white">{evt.title}</h4>
-                <span
-                  className={`px-2 py-0.5 rounded border font-mono text-[10px] ${verificationBadgeClass(
-                    evt.verificationStatus
-                  )}`}
-                >
-                  {evt.verificationStatus}
-                </span>
-              </div>
-              <p className="text-slate-400">
-                Distinct verified news sources: <strong className="text-white">{evt.distinctVerifiedSourceCount}</strong> ·
-                Public social posts: <strong className="text-white">{evt.socialPosts.length}</strong> ·
-                Duplicates flagged: <strong className="text-amber-300">{evt.duplicateCount}</strong>
-              </p>
-              <div className="space-y-1">
-                {evt.articles.map((a) => (
-                  <div
-                    key={a.id}
-                    className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded px-2.5 py-1.5"
-                  >
-                    <span className="text-slate-200 inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      {a.sourceName} ({a.publishedAtIso}) {a.isDuplicate ? '[DUPLICATE]' : ''}
-                    </span>
-                    <a
-                      href={a.originalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-cyan-300 hover:underline inline-flex items-center gap-1"
-                    >
-                      Source <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                ))}
-              </div>
+          <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              Separate Public Information Layer: Social-media and community posts are labeled as unverified public discussion, not confirmed reporting or fact.
+            </span>
+          </div>
+          {data.socialPosts.length === 0 ? (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-400">
+              No public social discussions collected yet. Click "Sync Live Public Sources" to fetch public Hacker News & YouTube Atom entries.
             </div>
-          ))}
+          ) : (
+            data.socialPosts.map((post) => (
+              <div key={post.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-500/30 font-mono">
+                      {post.claimLabel}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                      {post.platform}
+                    </span>
+                    <span className="text-[11px] text-slate-400">Author: {post.author}</span>
+                  </div>
+                  <a
+                    href={post.originalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1"
+                  >
+                    Original Post <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <h3 className="text-sm font-semibold text-white">{post.title}</h3>
+                <p className="text-xs text-slate-300">{post.content}</p>
+                <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                  <span>Published: {formatUtc(post.publishedAt)}</span>
+                  <span>Retrieved: {formatUtc(post.retrievedAt)}</span>
+                  <span>{post.contextNote}</span>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       )}
 
-      {/* TAB 6: EVENT RESEARCH REPORTS */}
-      {activeTab === 'reports' && (
-        <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      {/* D. Source Verification Engine */}
+      {!loading && activeTab === 'verification' && (
+        <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-white">Event Research Report Export</h3>
-              <p className="text-slate-400">
-                Generates structured READ_ONLY_EDUCATIONAL event reports with verified vs unverified source separation.
+              <h3 className="text-sm font-semibold text-white">Evidence-Based Source Verification Matrix</h3>
+              <p className="text-xs text-slate-400">
+                Syndicated wire repeats do not count as independent corroboration. Conflicting accounts are preserved as DISPUTED.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            {data.events.length > 0 && (
               <select
-                aria-label="Select Event for Report"
-                value={selectedEvent?.eventId || ''}
-                onChange={(e) => setSelectedEventId(e.target.value)}
-                className="rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-white"
+                aria-label="Select event cluster"
+                value={selectedCluster?.clusterId || ''}
+                onChange={(e) => setSelectedClusterId(e.target.value)}
+                className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 max-w-md"
               >
-                {snapshot.events.map((e) => (
-                  <option key={e.eventId} value={e.eventId}>
-                    {e.title.slice(0, 48)}
-                  </option>
+                {data.events.map((e) => (
+                  <option key={e.clusterId} value={e.clusterId}>{e.title}</option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() => {
-                  const md = buildEventResearchMarkdown(snapshot, selectedEvent);
-                  triggerDownload(md, 'nextrade_event_research_report.md', 'text/markdown;charset=utf-8');
-                  newsHistoryService.record(
-                    'REPORT_EXPORTED',
-                    `Exported Markdown report (${selectedEvent ? selectedEvent.eventId : 'all events'}).`,
-                    snapshot.sourceStatus.origin
-                  );
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export Report (.md)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const csv = buildNewsSnapshotCsv(snapshot);
-                  triggerDownload(csv, 'nextrade_news_snapshot.csv', 'text/csv;charset=utf-8');
-                  newsHistoryService.record(
-                    'REPORT_EXPORTED',
-                    `Exported CSV snapshot (${snapshot.articles.length} articles, ${snapshot.socialPosts.length} social posts).`,
-                    snapshot.sourceStatus.origin
-                  );
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export Snapshot (.csv)
-              </button>
-            </div>
+            )}
           </div>
 
-          <pre className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-[11px] text-slate-300 whitespace-pre-wrap overflow-x-auto max-h-[420px]">
-            {buildEventResearchMarkdown(snapshot, selectedEvent)}
-          </pre>
+          {selectedCluster ? (
+            <div className="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-[10px] px-2 py-0.5 rounded border font-mono ${badgeClass(selectedCluster.verificationStatus)}`}>
+                  {selectedCluster.verificationStatus}
+                </span>
+                <span className="text-slate-400">Independent Publishers: {selectedCluster.distinctSourceCount}</span>
+              </div>
+              <div className="text-sm font-semibold text-white">{selectedCluster.title}</div>
+              <div className="text-slate-300">{selectedCluster.verificationReason}</div>
+              <div className="text-slate-500">{selectedCluster.automatedNote}</div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400">No clustered events available yet.</p>
+          )}
         </div>
       )}
 
-      {/* TAB 7: NEWS HISTORY */}
-      {activeTab === 'history' && (
-        <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-white">News Intelligence Activity History</h3>
-            <button
-              type="button"
-              onClick={() => newsHistoryService.clear()}
-              disabled={history.length === 0}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700"
-            >
-              Clear History
-            </button>
-          </div>
-          {history.length === 0 ? (
-            <p className="text-slate-500 py-4 text-center">
-              No News Intelligence activity logged yet. Export a report or check external source status to log entries.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {history.map((h) => (
-                <div
-                  key={h.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2"
-                >
-                  <div>
-                    <span className="font-mono text-[10px] text-cyan-300 mr-2">{h.eventType}</span>
-                    <span className="text-slate-200">{h.summary}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                    {h.timestampIso}
-                  </span>
-                </div>
+      {/* E. Providers & Health */}
+      {!loading && activeTab === 'providers' && (
+        <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400">
+                <th className="py-2 pr-3">Provider</th>
+                <th className="py-2 pr-3">Type</th>
+                <th className="py-2 pr-3">Status</th>
+                <th className="py-2 pr-3">Attribution</th>
+                <th className="py-2 pr-3">Rate Limit / Notes</th>
+                <th className="py-2 pr-3">Last Success</th>
+                <th className="py-2">Last Error</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {data.providers.map((p) => (
+                <tr key={p.providerKey} className="text-slate-300">
+                  <td className="py-2 pr-3 font-medium text-white">{p.name}</td>
+                  <td className="py-2 pr-3 font-mono text-[11px]">{p.providerType}</td>
+                  <td className="py-2 pr-3">
+                    <span className={`text-[10px] px-2 py-0.5 rounded border font-mono inline-flex items-center gap-1 ${badgeClass(p.status)}`}>
+                      {p.status === 'CONNECTED' && <CheckCircle2 className="w-3 h-3" />}
+                      {p.status}
+                    </span>
+                  </td>
+                  <td className="py-2 pr-3 text-slate-400">{p.attribution}</td>
+                  <td className="py-2 pr-3 text-slate-400">{p.rateLimitNote}</td>
+                  <td className="py-2 pr-3 font-mono text-[11px]">{formatUtc(p.lastSuccessAt)}</td>
+                  <td className="py-2 text-rose-300/90 text-[11px]">{p.lastError || '—'}</td>
+                </tr>
               ))}
-            </div>
-          )}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
