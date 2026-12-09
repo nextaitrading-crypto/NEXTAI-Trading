@@ -489,4 +489,32 @@ export const api = {
     fetchJson<any>('/workstation/emergency/reset-circuit-breaker', {
       method: 'POST',
     }),
+
+  // Phase 61.1 Unified Paper Simulation Ledger (PostgreSQL, Auth-Scoped)
+  getPaperLedgerAccount: () => fetchJson<any>('/paper-ledger/account'),
+  submitPaperLedgerOrder: (
+    payload: {
+      symbol: string;
+      side: 'BUY' | 'SELL';
+      orderType: 'MARKET' | 'LIMIT';
+      quantity: number;
+      marketPrice: number;
+      limitPrice?: number;
+      idempotencyKey?: string;
+    },
+    idempotencyKey?: string
+  ) =>
+    fetchJson<any>('/paper-ledger/orders', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify({ ...payload, idempotencyKey: payload.idempotencyKey || idempotencyKey }),
+    }),
+  cancelPaperLedgerOrder: (orderUid: string) =>
+    fetchJson<any>(`/paper-ledger/orders/${encodeURIComponent(orderUid)}/cancel`, {
+      method: 'POST',
+    }),
+  resetPaperLedger: () =>
+    fetchJson<any>('/paper-ledger/reset', {
+      method: 'POST',
+    }),
 };

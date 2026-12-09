@@ -46,8 +46,16 @@ export interface SimulatedTransaction {
   timestampIso: string;
 }
 
+export interface SimulationResetEntry {
+  previousCash: number;
+  previousNetPnl: number;
+  restoredCapital: number;
+  timestampIso: string;
+}
+
 export interface PaperSimulationState {
   provenance: 'SIMULATED_EDUCATIONAL_ACTIVITY';
+  syncMode: 'LOCAL_STORAGE' | 'BACKEND_POSTGRESQL';
   initialCapital: number;
   availableCash: number;
   usedMargin: number;
@@ -57,6 +65,7 @@ export interface PaperSimulationState {
   positions: SimulatedPosition[];
   orders: SimulatedOrder[];
   transactions: SimulatedTransaction[];
+  resetHistory: SimulationResetEntry[];
   updatedAtIso: string;
 }
 
@@ -71,6 +80,7 @@ export function createInitialPaperSimulationState(): PaperSimulationState {
   const now = new Date().toISOString();
   return {
     provenance: 'SIMULATED_EDUCATIONAL_ACTIVITY',
+    syncMode: 'LOCAL_STORAGE',
     initialCapital: INITIAL_CAPITAL,
     availableCash: INITIAL_CAPITAL,
     usedMargin: 0,
@@ -80,6 +90,7 @@ export function createInitialPaperSimulationState(): PaperSimulationState {
     positions: [],
     orders: [],
     transactions: [],
+    resetHistory: [],
     updatedAtIso: now,
   };
 }
@@ -100,6 +111,7 @@ export function parsePaperSimulationSafely(raw: string | null): PaperSimulationS
     }
     return {
       provenance: 'SIMULATED_EDUCATIONAL_ACTIVITY',
+      syncMode: parsed.syncMode === 'BACKEND_POSTGRESQL' ? 'BACKEND_POSTGRESQL' : 'LOCAL_STORAGE',
       initialCapital: parsed.initialCapital,
       availableCash: parsed.availableCash,
       usedMargin: typeof parsed.usedMargin === 'number' ? parsed.usedMargin : 0,
@@ -109,6 +121,7 @@ export function parsePaperSimulationSafely(raw: string | null): PaperSimulationS
       positions: parsed.positions,
       orders: parsed.orders.slice(0, 50),
       transactions: parsed.transactions.slice(0, 80),
+      resetHistory: Array.isArray(parsed.resetHistory) ? parsed.resetHistory.slice(0, 20) : [],
       updatedAtIso:
         typeof parsed.updatedAtIso === 'string' ? parsed.updatedAtIso : new Date().toISOString(),
     };
@@ -204,9 +217,12 @@ export function validateSimulatedOrder(
   return { valid: true, requiredMargin, estimatedFees };
 }
 
+export type LedgerEventListener = (tx: SimulatedTransaction) => void;
+
 export class PaperSimulationStore {
   private state: PaperSimulationState;
   private listeners = new Set<(state: PaperSimulationState) => void>();
+  private eventListeners = new Set<LedgerEventListener>();
   private persist: boolean;
 
   constructor(persist = true) {
@@ -220,7 +236,39 @@ export class PaperSimulationStore {
       positions: this.state.positions.map((p) => ({ ...p })),
       orders: this.state.orders.map((o) => ({ ...o })),
       transactions: this.state.transactions.map((t) => ({ ...t })),
+      resetHistory: (this.state.resetHistory || []).map((r) => ({ ...r })),
     };
+  }
+
+  onLedgerEvent(listener: LedgerEventListener): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  }
+
+  private emitLedgerEvent(tx: SimulatedTransaction): void {
+    this.eventListeners.forEach((fn) => fn(tx));
+  }
+
+  applyRemoteSnapshot(remote: Partial<PaperSimulationState>, syncMode: 'LOCAL_STORAGE' | 'BACKEND_POSTGRESQL' = 'BACKEND_POSTGRESQL'): void {
+    if (!remote || typeof remote.availableCash !== 'number') return;
+    this.state = {
+      provenance: 'SIMULATED_EDUCATIONAL_ACTIVITY',
+      syncMode,
+      initialCapital: typeof remote.initialCapital === 'number' ? remote.initialCapital : INITIAL_CAPITAL,
+      availableCash: remote.availableCash,
+      usedMargin: typeof remote.usedMargin === 'number' ? remote.usedMargin : 0,
+      realizedPnl: typeof remote.realizedPnl === 'number' ? remote.realizedPnl : 0,
+      unrealizedPnl: typeof remote.unrealizedPnl === 'number' ? remote.unrealizedPnl : 0,
+      netPnl: typeof remote.netPnl === 'number' ? remote.netPnl : 0,
+      positions: Array.isArray(remote.positions) ? remote.positions : [],
+      orders: Array.isArray(remote.orders) ? remote.orders : [],
+      transactions: Array.isArray(remote.transactions) ? remote.transactions : [],
+      resetHistory: Array.isArray(remote.resetHistory) ? remote.resetHistory : [],
+      updatedAtIso: typeof remote.updatedAtIso === 'string' ? remote.updatedAtIso : new Date().toISOString(),
+    };
+    this.emit();
   }
 
   subscribe(listener: (state: PaperSimulationState) => void): () => void {
@@ -259,23 +307,22 @@ export class PaperSimulationStore {
         createdAtIso: now,
         updatedAtIso: now,
       };
+      const rejectTx: SimulatedTransaction = {
+        id: `sim-tx-${Date.now()}`,
+        type: 'ORDER_REJECTED' as const,
+        symbol,
+        summary: `Rejected ${req.side} ${req.quantity} ${symbol}: ${validation.reason}`,
+        cashDelta: 0,
+        timestampIso: now,
+      };
       this.state = {
         ...this.state,
         orders: [rejected, ...this.state.orders].slice(0, 50),
-        transactions: [
-          {
-            id: `sim-tx-${Date.now()}`,
-            type: 'ORDER_REJECTED' as const,
-            symbol,
-            summary: `Rejected ${req.side} ${req.quantity} ${symbol}: ${validation.reason}`,
-            cashDelta: 0,
-            timestampIso: now,
-          },
-          ...this.state.transactions,
-        ].slice(0, 80),
+        transactions: [rejectTx, ...this.state.transactions].slice(0, 80),
         updatedAtIso: now,
       };
       this.emit();
+      this.emitLedgerEvent(rejectTx);
       return rejected;
     }
 
@@ -413,8 +460,18 @@ export class PaperSimulationStore {
       ? this.state.orders.map((o) => (o.id === existingOrderId ? filledOrder : o))
       : [filledOrder, ...this.state.orders];
 
+    const fillTx: SimulatedTransaction = {
+      id: `sim-tx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      type: 'ORDER_FILLED' as const,
+      symbol,
+      summary: `FILLED ${side} ${quantity} ${symbol} @ ₹${filledPrice.toFixed(2)} (Fees: ₹${fees.toFixed(2)})`,
+      cashDelta: Math.round((availableCash - this.state.availableCash) * 100) / 100,
+      timestampIso: now,
+    };
+
     this.state = {
       provenance: 'SIMULATED_EDUCATIONAL_ACTIVITY',
+      syncMode: this.state.syncMode,
       initialCapital: this.state.initialCapital,
       availableCash: Math.round(availableCash * 100) / 100,
       usedMargin: Math.round(totalUsedMargin * 100) / 100,
@@ -423,20 +480,12 @@ export class PaperSimulationStore {
       netPnl: Math.round((realizedPnl + totalUnrealized) * 100) / 100,
       positions,
       orders: nextOrders.slice(0, 50),
-      transactions: [
-        {
-          id: `sim-tx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          type: 'ORDER_FILLED' as const,
-          symbol,
-          summary: `FILLED ${side} ${quantity} ${symbol} @ ₹${filledPrice.toFixed(2)} (Fees: ₹${fees.toFixed(2)})`,
-          cashDelta: Math.round((availableCash - this.state.availableCash) * 100) / 100,
-          timestampIso: now,
-        },
-        ...this.state.transactions,
-      ].slice(0, 80),
+      transactions: [fillTx, ...this.state.transactions].slice(0, 80),
+      resetHistory: this.state.resetHistory || [],
       updatedAtIso: now,
     };
     this.emit();
+    this.emitLedgerEvent(fillTx);
     return filledOrder;
   }
 
@@ -444,45 +493,57 @@ export class PaperSimulationStore {
     const target = this.state.orders.find((o) => o.id === orderId && o.status === 'PENDING');
     if (!target) return false;
     const now = new Date().toISOString();
+    const cancelTx: SimulatedTransaction = {
+      id: `sim-tx-${Date.now()}`,
+      type: 'ORDER_CANCELLED' as const,
+      symbol: target.symbol,
+      summary: `CANCELLED ${target.side} ${target.quantity} ${target.symbol} LIMIT @ ₹${target.requestedPrice.toFixed(2)}`,
+      cashDelta: 0,
+      timestampIso: now,
+    };
     this.state = {
       ...this.state,
       orders: this.state.orders.map((o) =>
         o.id === orderId ? { ...o, status: 'CANCELLED', updatedAtIso: now } : o
       ),
-      transactions: [
-        {
-          id: `sim-tx-${Date.now()}`,
-          type: 'ORDER_CANCELLED' as const,
-          symbol: target.symbol,
-          summary: `CANCELLED ${target.side} ${target.quantity} ${target.symbol} LIMIT @ ₹${target.requestedPrice.toFixed(2)}`,
-          cashDelta: 0,
-          timestampIso: now,
-        },
-        ...this.state.transactions,
-      ].slice(0, 80),
+      transactions: [cancelTx, ...this.state.transactions].slice(0, 80),
       updatedAtIso: now,
     };
     this.emit();
+    this.emitLedgerEvent(cancelTx);
     return true;
   }
 
   resetSimulation(): void {
+    const prevCash = this.state.availableCash;
+    const prevNet = this.state.netPnl;
+    const prevResets = this.state.resetHistory || [];
     const fresh = createInitialPaperSimulationState();
     const now = fresh.updatedAtIso;
+    const resetTx: SimulatedTransaction = {
+      id: `sim-tx-${Date.now()}`,
+      type: 'SIMULATION_RESET',
+      symbol: 'ALL',
+      summary: `Simulation portfolio reset to ₹${INITIAL_CAPITAL.toLocaleString('en-IN')} educational baseline.`,
+      cashDelta: Math.round((INITIAL_CAPITAL - prevCash) * 100) / 100,
+      timestampIso: now,
+    };
     this.state = {
       ...fresh,
-      transactions: [
+      syncMode: this.state.syncMode,
+      transactions: [resetTx],
+      resetHistory: [
         {
-          id: `sim-tx-${Date.now()}`,
-          type: 'SIMULATION_RESET',
-          symbol: 'ALL',
-          summary: `Simulation portfolio reset to ₹${INITIAL_CAPITAL.toLocaleString('en-IN')} educational baseline.`,
-          cashDelta: 0,
+          previousCash: prevCash,
+          previousNetPnl: prevNet,
+          restoredCapital: INITIAL_CAPITAL,
           timestampIso: now,
         },
-      ],
+        ...prevResets,
+      ].slice(0, 20),
     };
     this.emit();
+    this.emitLedgerEvent(resetTx);
   }
 }
 

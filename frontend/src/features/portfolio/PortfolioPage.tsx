@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Briefcase, RefreshCw, Download, PieChart, Layers } from 'lucide-react';
 import { PortfolioSummary, Position } from '../../types';
 import { PortfolioAnalyticsCard } from '../../components/charts/AnalyticsCharts';
@@ -9,6 +9,11 @@ import {
   PRESET_SCENARIOS,
   runScenarioAnalysis,
 } from '../../lib/portfolioRiskIntelligence';
+import {
+  paperSimulationService,
+  type PaperSimulationState,
+} from '../../services/paperSimulationService';
+import { submitUnifiedOrder } from '../../services/paperLedgerSync';
 
 interface PortfolioPageProps {
   portfolio: PortfolioSummary | null;
@@ -19,21 +24,25 @@ interface PortfolioPageProps {
 }
 
 export const PortfolioPage: React.FC<PortfolioPageProps> = ({
-  portfolio,
-  positions,
-  onClosePosition,
   onRefresh,
   lastUpdatedIso,
 }) => {
   const [closingSymbol, setClosingSymbol] = useState<string | null>(null);
+  const [simState, setSimState] = useState<PaperSimulationState>(() =>
+    paperSimulationService.getState()
+  );
 
-  const initialCap = portfolio?.initial_capital ?? 1000000;
-  const totalValue = portfolio?.portfolio_value ?? initialCap;
-  const availableCash = portfolio?.cash_balance ?? initialCap;
-  const usedMargin = Math.max(0, totalValue - availableCash);
-  const realizedPnl = portfolio?.realized_pnl ?? 0;
-  const unrealizedPnl = portfolio?.unrealized_pnl ?? 0;
-  const winRate = portfolio?.win_rate_pct ?? 0;
+  useEffect(() => {
+    return paperSimulationService.subscribe(setSimState);
+  }, []);
+
+  const initialCap = simState.initialCapital;
+  const availableCash = simState.availableCash;
+  const usedMargin = simState.usedMargin;
+  const realizedPnl = simState.realizedPnl;
+  const unrealizedPnl = simState.unrealizedPnl;
+  const totalValue = initialCap + simState.netPnl;
+  const winRate = 0;
 
   const intel = useMemo(
     () =>
@@ -44,20 +53,28 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
         usedMargin,
         realizedPnl,
         unrealizedPnl,
-        positions: positions.map((p) => ({
+        positions: simState.positions.map((p) => ({
           symbol: p.symbol,
           quantity: p.quantity,
-          currentPrice: p.current_price,
-          unrealizedPnl: p.unrealized_pnl,
+          currentPrice: p.lastMarkPrice,
+          unrealizedPnl: p.unrealizedPnl,
         })),
       }),
-    [initialCap, totalValue, availableCash, usedMargin, realizedPnl, unrealizedPnl, positions]
+    [initialCap, totalValue, availableCash, usedMargin, realizedPnl, unrealizedPnl, simState.positions]
   );
 
   const handleClose = async (symbol: string) => {
+    const pos = simState.positions.find((p) => p.symbol === symbol);
+    if (!pos) return;
     setClosingSymbol(symbol);
     try {
-      await onClosePosition(symbol);
+      await submitUnifiedOrder({
+        symbol: pos.symbol,
+        side: pos.side === 'LONG' ? 'SELL' : 'BUY',
+        orderType: 'MARKET',
+        quantity: pos.quantity,
+        marketPrice: pos.lastMarkPrice,
+      });
     } finally {
       setClosingSymbol(null);
     }
@@ -68,7 +85,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
       marginPct: intel.marginPct,
       dailyDrawdownInr: 0,
       dailyLossLimitInr: 25000,
-      maxDrawdownPct: portfolio?.drawdown_pct ?? 0,
+      maxDrawdownPct: 0,
     });
     const scenario = runScenarioAnalysis(intel.totalValue, intel.marginPct, PRESET_SCENARIOS[0]);
     const md = buildPortfolioRiskReportMarkdown(intel, risk, scenario);
@@ -178,7 +195,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
         realizedPnl={realizedPnl}
         unrealizedPnl={unrealizedPnl}
         winRate={winRate}
-        totalTrades={positions.length}
+        totalTrades={simState.orders.length}
         lastUpdatedIso={lastUpdatedIso}
       />
 
@@ -245,16 +262,16 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
       <div className="terminal-card overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/90">
           <span className="text-sm font-bold text-white">
-            Active Simulated Positions ({positions.length})
+            Active Simulated Positions ({simState.positions.length})
           </span>
           <span className="text-[10px] font-mono text-amber-300 bg-amber-950/60 border border-amber-500/40 px-2 py-0.5 rounded">
-            SIMULATED CAPITAL (INR) · READ_ONLY_EDUCATIONAL
+            SIMULATED CAPITAL (INR) · {simState.syncMode}
           </span>
         </div>
 
-        {positions.length === 0 ? (
+        {simState.positions.length === 0 ? (
           <div className="p-8 text-center text-xs font-mono text-slate-400">
-            No open simulated positions in portfolio. Cash reserve is 100% intact.
+            No open simulated positions in unified ledger. Cash reserve is 100% intact.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -271,8 +288,12 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {positions.map((pos) => {
-                  const isUp = pos.unrealized_pnl >= 0;
+                {simState.positions.map((pos) => {
+                  const isUp = pos.unrealizedPnl >= 0;
+                  const pnlPct =
+                    pos.avgEntryPrice > 0
+                      ? ((pos.lastMarkPrice - pos.avgEntryPrice) / pos.avgEntryPrice) * 100 * (pos.side === 'LONG' ? 1 : -1)
+                      : 0;
                   return (
                     <tr key={pos.symbol} className="hover:bg-slate-800/40 transition-colors">
                       <td className="p-3 font-bold text-white">{pos.symbol}</td>
@@ -284,10 +305,10 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                         </span>
                       </td>
                       <td className="p-3">{pos.quantity}</td>
-                      <td className="p-3">₹{pos.average_price.toFixed(2)}</td>
-                      <td className="p-3 font-bold">₹{pos.current_price.toFixed(2)}</td>
+                      <td className="p-3">₹{pos.avgEntryPrice.toFixed(2)}</td>
+                      <td className="p-3 font-bold">₹{pos.lastMarkPrice.toFixed(2)}</td>
                       <td className={`p-3 font-bold ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {isUp ? '+' : ''}₹{pos.unrealized_pnl.toFixed(2)} ({isUp ? '+' : ''}{pos.unrealized_pnl_pct.toFixed(2)}%)
+                        {isUp ? '+' : ''}₹{pos.unrealizedPnl.toFixed(2)} ({isUp ? '+' : ''}{pnlPct.toFixed(2)}%)
                       </td>
                       <td className="p-3 text-right">
                         <button

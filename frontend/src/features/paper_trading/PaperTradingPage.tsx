@@ -14,6 +14,11 @@ import {
   paperSimulationService,
   type PaperSimulationState,
 } from '../../services/paperSimulationService';
+import {
+  cancelUnifiedOrder,
+  resetUnifiedSimulation,
+  submitUnifiedOrder,
+} from '../../services/paperLedgerSync';
 
 interface PaperTradingPageProps {
   orders: Order[];
@@ -79,19 +84,23 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
   const estCharges = Math.min(20.0, turnover * 0.0005) + (turnover * 0.0002);
   const decisionAction = latestDecision?.action || 'NO_TRADE';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPlacing(true);
     setMessage(null);
     try {
-      const res = paperSimulationService.submitOrder({
-        symbol,
-        side,
-        orderType,
-        quantity,
-        limitPrice: orderType === 'LIMIT' ? limitPrice : undefined,
-        marketPrice: activeQuote?.current_price || 24150.0,
-      });
+      const idemKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const res = await submitUnifiedOrder(
+        {
+          symbol,
+          side,
+          orderType,
+          quantity,
+          limitPrice: orderType === 'LIMIT' ? limitPrice : undefined,
+          marketPrice: activeQuote?.current_price || 24150.0,
+        },
+        idemKey
+      );
       if (res.status === 'FILLED') {
         setMessage({
           text: `Simulated Order ${res.id} FILLED: ${res.side} ${res.quantity} ${res.symbol} @ ₹${res.filledPrice?.toFixed(2)} (Fees: ₹${res.fees.toFixed(2)})`,
@@ -114,14 +123,14 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
     }
   };
 
-  const handleCancelOrder = (orderId: string) => {
-    if (paperSimulationService.cancelOrder(orderId)) {
+  const handleCancelOrder = async (orderId: string) => {
+    if (await cancelUnifiedOrder(orderId)) {
       setMessage({ text: `Simulated order ${orderId} cancelled.`, error: false });
     }
   };
 
-  const handleResetSimulation = () => {
-    paperSimulationService.resetSimulation();
+  const handleResetSimulation = async () => {
+    await resetUnifiedSimulation();
     setMessage({
       text: 'Educational Paper Simulation portfolio reset to ₹25,000 baseline.',
       error: false,
@@ -150,7 +159,7 @@ export const PaperTradingPage: React.FC<PaperTradingPageProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="px-2.5 py-1 bg-zinc-900 border border-cyan-700/40 rounded text-[11px] font-mono text-cyan-300">
-            SIMULATED_EDUCATIONAL_ACTIVITY · LOCAL_ONLY
+            SIMULATED_EDUCATIONAL_ACTIVITY · {simState.syncMode}
           </span>
           <button
             type="button"

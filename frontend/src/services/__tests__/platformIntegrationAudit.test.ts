@@ -69,11 +69,23 @@ test('Phase 60.5 Paper Simulation: order fill, limit cancel, risk veto, reset, a
   assert.equal(store.getState().positions.length, 0);
   assert.equal(store.getState().usedMargin, 0);
 
-  // Reset restores baseline
+  // Ledger event listener & resetHistory verification
+  const events = [];
+  const unsub = store.onLedgerEvent((tx) => events.push(tx.type));
+
+  // Reset restores baseline and records resetHistory
   store.resetSimulation();
   assert.equal(store.getState().availableCash, 25000);
   assert.equal(store.getState().positions.length, 0);
   assert.equal(store.getState().transactions[0].type, 'SIMULATION_RESET');
+  assert.equal(store.getState().resetHistory.length, 1);
+  assert.deepEqual(events, ['SIMULATION_RESET']);
+  unsub();
+
+  // Remote backend snapshot sync mode
+  store.applyRemoteSnapshot({ availableCash: 24500, usedMargin: 500, positions: [], orders: [], transactions: [] }, 'BACKEND_POSTGRESQL');
+  assert.equal(store.getState().syncMode, 'BACKEND_POSTGRESQL');
+  assert.equal(store.getState().availableCash, 24500);
 });
 
 test('Phase 60.5 Platform Integration: News, Research Assistant, and Corrupted Store Recovery', () => {

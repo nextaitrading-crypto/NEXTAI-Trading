@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ShieldCheck, ShieldAlert, AlertTriangle, Sliders, Download, Info } from 'lucide-react';
 import { RiskStatus } from '../../types';
 import { RiskAnalyticsCard } from '../../components/charts/AnalyticsCharts';
@@ -9,6 +9,10 @@ import {
   PRESET_SCENARIOS,
   runScenarioAnalysis,
 } from '../../lib/portfolioRiskIntelligence';
+import {
+  paperSimulationService,
+  type PaperSimulationState,
+} from '../../services/paperSimulationService';
 
 interface RiskCenterPageProps {
   riskStatus: RiskStatus | null;
@@ -57,6 +61,13 @@ export const RiskCenterPage: React.FC<RiskCenterPageProps> = ({
   const [spotShockPct, setSpotShockPct] = useState<number>(PRESET_SCENARIOS[0].spotShockPct);
   const [ivShockPct, setIvShockPct] = useState<number>(PRESET_SCENARIOS[0].ivShockPct);
   const [exposurePct, setExposurePct] = useState<number>(PRESET_SCENARIOS[0].portfolioDeltaExposurePct);
+  const [simState, setSimState] = useState<PaperSimulationState>(() =>
+    paperSimulationService.getState()
+  );
+
+  useEffect(() => {
+    return paperSimulationService.subscribe(setSimState);
+  }, []);
 
   const [violations] = useState<any[]>([
     {
@@ -170,6 +181,36 @@ export const RiskCenterPage: React.FC<RiskCenterPageProps> = ({
             <ShieldAlert className="w-4 h-4" />
             <span>{isHalted ? 'EMERGENCY HALT ACTIVE' : 'STOP ALL TRADING (KILL SWITCH)'}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Unified Simulation Exposure & Risk Utilization (Phase 61.1) */}
+      <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono">
+        <div>
+          <span className="text-[10px] text-slate-400 block">SIMULATED CASH</span>
+          <span className="font-bold text-emerald-400">
+            ₹{simState.availableCash.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </span>
+        </div>
+        <div>
+          <span className="text-[10px] text-slate-400 block">USED MARGIN</span>
+          <span className="font-bold text-cyan-400">
+            ₹{simState.usedMargin.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </span>
+        </div>
+        <div>
+          <span className="text-[10px] text-slate-400 block">OPEN POSITIONS</span>
+          <span className="font-bold text-white">{simState.positions.length} / 5 Max</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-slate-400 block">ORDER SIZE CAP</span>
+          <span className="font-bold text-amber-300">750 Units</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-slate-400 block">SIMULATED NET P&amp;L</span>
+          <span className={`font-bold ${simState.netPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {simState.netPnl >= 0 ? '+' : ''}₹{simState.netPnl.toFixed(2)}
+          </span>
         </div>
       </div>
 

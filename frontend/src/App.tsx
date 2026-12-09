@@ -24,6 +24,8 @@ import {
 import { dashboardDataService, SynchronizedDashboardSnapshot } from './services/dashboardDataService';
 import { healthMonitorService, HealthMonitorSnapshot } from './services/healthMonitorService';
 import { notificationCenterService } from './services/notificationCenterService';
+import { paperSimulationService } from './services/paperSimulationService';
+import { syncPaperLedgerFromBackend } from './services/paperLedgerSync';
 import { LoginScreen } from './features/auth/LoginScreen';
 
 // 11 Core Navigation Features
@@ -303,7 +305,20 @@ export const App: React.FC = () => {
       return;
     }
     dashboardDataService.start(authSession, timeframe);
+    if (authSession.mode !== 'read_only_demo') {
+      syncPaperLedgerFromBackend();
+    }
+    const unsubLedgerNotif = paperSimulationService.onLedgerEvent((tx) => {
+      notificationCenterService.addNotification({
+        category: tx.type === 'ORDER_REJECTED' ? 'RISK_GATE' : 'DASHBOARD_SYNC',
+        severity: tx.type === 'ORDER_REJECTED' ? 'WARNING' : 'INFO',
+        title: `Paper Simulation: ${tx.type}`,
+        message: tx.summary,
+        dedupeKey: `paper-tx-${tx.id}`,
+      });
+    });
     return () => {
+      unsubLedgerNotif();
       dashboardDataService.stop();
     };
   }, [authSession]);
