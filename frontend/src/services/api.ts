@@ -566,4 +566,69 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  // Phase 61.3.1 Unified Research Data & Notifications Persistence Engine
+  listResearchDatasets: (limit = 30, offset = 0) =>
+    fetchJson<any>(`/research-store/datasets?limit=${limit}&offset=${offset}`),
+  createResearchDataset: (payload: any) =>
+    fetchJson<any>('/research-store/datasets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listResearchBacktests: (limit = 30, offset = 0) =>
+    fetchJson<any>(`/research-store/backtests?limit=${limit}&offset=${offset}`),
+  saveResearchBacktest: (payload: any) =>
+    fetchJson<any>('/research-store/backtests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteResearchBacktest: (runUid: string) =>
+    fetchJson<any>(`/research-store/backtests/${encodeURIComponent(runUid)}/delete`, {
+      method: 'POST',
+    }),
+  listResearchDataQuality: (limit = 30, offset = 0) =>
+    fetchJson<any>(`/research-store/data-quality?limit=${limit}&offset=${offset}`),
+  saveResearchDataQuality: (payload: any) =>
+    fetchJson<any>('/research-store/data-quality', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listResearchReports: (limit = 30, offset = 0) =>
+    fetchJson<any>(`/research-store/reports?limit=${limit}&offset=${offset}`),
+  saveResearchReport: (payload: any) =>
+    fetchJson<any>('/research-store/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listAssistantConversations: (limit = 25, offset = 0) =>
+    fetchJson<any>(`/research-store/conversations?limit=${limit}&offset=${offset}`),
+  createAssistantConversation: (payload: any) =>
+    fetchJson<any>('/research-store/conversations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  appendAssistantMessage: (conversationUid: string, payload: any) =>
+    fetchJson<any>(`/research-store/conversations/${encodeURIComponent(conversationUid)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listUserNotifications: (limit = 50, offset = 0) =>
+    fetchJson<any>(`/research-store/notifications?limit=${limit}&offset=${offset}`),
+  createUserNotification: (payload: any) =>
+    fetchJson<any>('/research-store/notifications', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  markUserNotificationsRead: (notifUid?: string) =>
+    fetchJson<any>(
+      `/research-store/notifications/read${notifUid ? `?notif_uid=${encodeURIComponent(notifUid)}` : ''}`,
+      { method: 'POST' }
+    ),
+  getUserNotificationPreferences: () =>
+    fetchJson<any>('/research-store/notifications/preferences'),
+  saveUserNotificationPreferences: (payload: any) =>
+    fetchJson<any>('/research-store/notifications/preferences', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

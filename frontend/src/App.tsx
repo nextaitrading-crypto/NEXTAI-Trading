@@ -26,6 +26,7 @@ import { healthMonitorService, HealthMonitorSnapshot } from './services/healthMo
 import { notificationCenterService } from './services/notificationCenterService';
 import { paperSimulationService } from './services/paperSimulationService';
 import { syncPaperLedgerFromBackend } from './services/paperLedgerSync';
+import { syncLocalStorageResearchToBackend } from './services/researchStoreSync';
 import { LoginScreen } from './features/auth/LoginScreen';
 
 // 11 Core Navigation Features
@@ -307,6 +308,7 @@ export const App: React.FC = () => {
     dashboardDataService.start(authSession, timeframe);
     if (authSession.mode !== 'read_only_demo') {
       syncPaperLedgerFromBackend();
+      void syncLocalStorageResearchToBackend();
     }
     const unsubLedgerNotif = paperSimulationService.onLedgerEvent((tx) => {
       notificationCenterService.addNotification({
