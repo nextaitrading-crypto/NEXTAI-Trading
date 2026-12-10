@@ -8,6 +8,7 @@ import {
   History,
   Info,
 } from 'lucide-react';
+import { api } from '../../services/api';
 import { dataQualityMonitorService } from '../../services/dataQualityMonitorService';
 import { notificationCenterService } from '../../services/notificationCenterService';
 import {
@@ -101,6 +102,22 @@ export const ResearchInsightsPage: React.FC<ResearchInsightsPageProps> = ({ onNa
     } else {
       researchWorkspaceService.setError(null);
     }
+    void api.saveResearchDataQuality({
+      datasetId: nextBundle.datasetId,
+      datasetName: nextBundle.qualityReport.provenance.datasetName,
+      overallScore: nextBundle.qualityReport.score,
+      grade: nextBundle.qualityReport.grade,
+      rowCount: nextBundle.qualityReport.validation.validRows,
+      anomalyCount: nextBundle.qualityReport.anomalies.length,
+      anomalies: nextBundle.qualityReport.anomalies.slice(0, 20).map((a) => ({
+        id: a.id,
+        type: a.type,
+        severity: a.severity,
+        timestamp: a.timestamp,
+      })),
+      provenance: nextBundle.qualityReport.provenance.origin,
+      idempotencyKey: `dq-${nextBundle.datasetId}-${nextBundle.qualityReport.provenance.version}`,
+    }).catch(() => {});
   };
 
   const handleOversizedCsv = (fileName: string) => {
@@ -132,6 +149,23 @@ export const ResearchInsightsPage: React.FC<ResearchInsightsPageProps> = ({ onNa
       dedupeKey: `research-save-${saved.id}`,
       cooldownMs: 3000,
     });
+    void api.saveResearchReport({
+      reportId: saved.id,
+      datasetId: saved.datasetId,
+      title: saved.title,
+      reportType: 'RESEARCH_REPORT',
+      category: saved.methodologyId || 'GENERAL_RESEARCH',
+      summary: saved.observedResults.map((r) => `${r.label}: ${r.value}`).join(' | ') || saved.title,
+      findings: {
+        reportVersion: saved.reportVersion,
+        methodologyLabel: saved.methodologyLabel,
+        qualityScore: saved.qualityScore,
+        qualityGrade: saved.qualityGrade,
+        sectionsCount: saved.sections.length,
+      },
+      provenance: saved.provenance,
+      idempotencyKey: `rep-${saved.id}-v${saved.reportVersion}`,
+    }).catch(() => {});
   };
 
   const handleViewReport = (report: ResearchReport) => {

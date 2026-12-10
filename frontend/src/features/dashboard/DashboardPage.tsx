@@ -65,24 +65,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const loadWorkstationData = async () => {
     try {
-      const [dashRes, expRes, chainRes, portRes, posRes, riskRes] = await Promise.allSettled([
-        api.getWorkstationDashboard(),
-        api.getNiftyExpiries(),
-        api.getNiftyOptionChain(selectedExpiry || undefined),
+      const [snapRes, portRes, posRes, riskRes] = await Promise.allSettled([
+        api.getDashboardSnapshot(timeframe || '15m'),
         api.getPaperPortfolio(),
         api.getPaperPositions('OPEN'),
-        api.getOptionsRiskStatus(),
+        api.getRiskStatus(),
       ]);
 
-      if (dashRes.status === 'fulfilled') setDashboardSummary(dashRes.value);
-      if (expRes.status === 'fulfilled' && expRes.value && expRes.value.length > 0) {
-        setExpiries(expRes.value);
-        setSelectedExpiry((prev) => prev || expRes.value[0]);
+      if (snapRes.status === 'fulfilled' && snapRes.value?.workstation_summary) {
+        setDashboardSummary(snapRes.value.workstation_summary);
       }
-      if (chainRes.status === 'fulfilled') setOptionChain(chainRes.value);
       if (portRes.status === 'fulfilled') setPaperPortfolio(portRes.value);
       if (posRes.status === 'fulfilled') setPaperPositions(posRes.value);
-      if (riskRes.status === 'fulfilled') setRiskStatus(riskRes.value);
+      if (riskRes.status === 'fulfilled' && riskRes.value) {
+        const rawRisk = riskRes.value as any;
+        setRiskStatus({
+          ...rawRisk,
+          risk_state: rawRisk?.kill_switch_active ? 'HALTED' : (rawRisk?.risk_state || 'NORMAL'),
+          is_circuit_breaker_active: Boolean(rawRisk?.kill_switch_active ?? rawRisk?.is_circuit_breaker_active),
+        });
+      }
     } catch (err) {
       console.error('Failed to load NIFTY workstation overview telemetry:', err);
     } finally {
@@ -95,7 +97,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     loadWorkstationData();
     const interval = setInterval(loadWorkstationData, 10000);
     return () => clearInterval(interval);
-  }, [selectedExpiry]);
+  }, [timeframe]);
 
   const handleManualRefresh = () => {
     setIsRefreshing(true);

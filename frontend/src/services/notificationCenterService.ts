@@ -283,6 +283,70 @@ export class NotificationCenterStore {
     this.preferences = getDefaultPreferences();
     this.emit(persist);
   }
+
+  hydrateFromBackend(
+    backendItems?: Array<{
+      id: string;
+      dedupeKey: string;
+      category: NotificationCategory;
+      severity: NotificationSeverity;
+      title: string;
+      message: string;
+      read: boolean;
+      timestampIso: string;
+    }>,
+    backendPrefs?: {
+      enabledCategories?: Record<NotificationCategory, boolean> | null;
+      displayDensity?: 'comfortable' | 'compact' | null;
+      dashboardWidgets?: DashboardWidgetPref[] | null;
+    } | null
+  ): void {
+    if (Array.isArray(backendItems) && backendItems.length > 0) {
+      const byDedupe = new Map<string, NotificationItem>();
+      for (const n of this.notifications) {
+        byDedupe.set(n.dedupeKey, n);
+      }
+      for (const b of backendItems) {
+        const existing = byDedupe.get(b.dedupeKey);
+        if (!existing) {
+          byDedupe.set(b.dedupeKey, {
+            id: b.id,
+            dedupeKey: b.dedupeKey,
+            category: b.category,
+            severity: b.severity,
+            title: b.title,
+            message: b.message,
+            read: Boolean(b.read),
+            timestampIso: b.timestampIso || new Date().toISOString(),
+          });
+        } else if (b.read && !existing.read) {
+          byDedupe.set(b.dedupeKey, { ...existing, id: b.id, read: true });
+        }
+      }
+      this.notifications = Array.from(byDedupe.values())
+        .sort((a, b) => b.timestampIso.localeCompare(a.timestampIso))
+        .slice(0, MAX_NOTIFICATIONS);
+    }
+
+    if (backendPrefs) {
+      const defaults = getDefaultPreferences();
+      this.preferences = {
+        enabledCategories: backendPrefs.enabledCategories
+          ? { ...defaults.enabledCategories, ...backendPrefs.enabledCategories }
+          : this.preferences.enabledCategories,
+        displayDensity:
+          backendPrefs.displayDensity === 'compact' || backendPrefs.displayDensity === 'comfortable'
+            ? backendPrefs.displayDensity
+            : this.preferences.displayDensity,
+        dashboardWidgets:
+          Array.isArray(backendPrefs.dashboardWidgets) && backendPrefs.dashboardWidgets.length > 0
+            ? backendPrefs.dashboardWidgets
+            : this.preferences.dashboardWidgets,
+      };
+    }
+
+    this.emit(true);
+  }
 }
 
 export const notificationCenterService = new NotificationCenterStore(true);

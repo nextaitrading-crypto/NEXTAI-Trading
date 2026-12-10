@@ -3,6 +3,7 @@ import {
   Bell, CheckCheck, Search, Sliders, RotateCcw,
   ArrowUp, ArrowDown, Eye, EyeOff, Check
 } from 'lucide-react';
+import { api } from '../../services/api';
 import {
   NOTIFICATION_CATEGORY_LABELS,
   NotificationCategory,
@@ -27,8 +28,34 @@ export const NotificationsPage: React.FC = () => {
   const [unreadOnly, setUnreadOnly] = useState(false);
 
   useEffect(() => {
-    return notificationCenterService.subscribe(setSnapshot);
+    const unsub = notificationCenterService.subscribe(setSnapshot);
+    Promise.allSettled([
+      api.listUserNotifications(50, 0),
+      api.getUserNotificationPreferences(),
+    ]).then(([nRes, pRes]) => {
+      const items = nRes.status === 'fulfilled' && Array.isArray(nRes.value?.items) ? nRes.value.items : undefined;
+      const prefs = pRes.status === 'fulfilled' ? pRes.value : undefined;
+      if (items || prefs) {
+        notificationCenterService.hydrateFromBackend(items, prefs);
+      }
+    }).catch(() => {});
+    return unsub;
   }, []);
+
+  const syncPrefsToBackend = () => {
+    const prefs = notificationCenterService.getSnapshot().preferences;
+    void api.saveUserNotificationPreferences(prefs).catch(() => {});
+  };
+
+  const handleMarkAllRead = () => {
+    notificationCenterService.markAllAsRead();
+    void api.markUserNotificationsRead().catch(() => {});
+  };
+
+  const handleMarkOneRead = (id: string) => {
+    notificationCenterService.markAsRead(id);
+    void api.markUserNotificationsRead(id).catch(() => {});
+  };
 
   const filteredNotifications = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -71,7 +98,7 @@ export const NotificationsPage: React.FC = () => {
             Unread: <strong>{snapshot.unreadCount}</strong>
           </span>
           <button
-            onClick={() => notificationCenterService.markAllAsRead()}
+            onClick={handleMarkAllRead}
             disabled={snapshot.unreadCount === 0}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-500/50 text-xs font-medium text-slate-200 transition disabled:opacity-40"
           >
@@ -175,7 +202,7 @@ export const NotificationsPage: React.FC = () => {
                       </span>
                       {!n.read && (
                         <button
-                          onClick={() => notificationCenterService.markAsRead(n.id)}
+                          onClick={() => handleMarkOneRead(n.id)}
                           className="text-[11px] text-cyan-400 hover:text-cyan-300 font-medium inline-flex items-center gap-1"
                         >
                           <Check className="w-3 h-3" />
@@ -203,7 +230,7 @@ export const NotificationsPage: React.FC = () => {
                 <h2 className="text-sm font-bold text-white">Notification Categories</h2>
               </div>
               <button
-                onClick={() => notificationCenterService.resetPreferences()}
+                onClick={() => { notificationCenterService.resetPreferences(); syncPrefsToBackend(); }}
                 className="flex items-center gap-1 text-[11px] font-mono text-slate-400 hover:text-cyan-300 transition"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -225,7 +252,7 @@ export const NotificationsPage: React.FC = () => {
                     <input
                       type="checkbox"
                       checked={enabled}
-                      onChange={() => notificationCenterService.toggleCategory(cat)}
+                      onChange={() => { notificationCenterService.toggleCategory(cat); syncPrefsToBackend(); }}
                       className="accent-cyan-400 w-4 h-4"
                     />
                   </label>
@@ -242,7 +269,7 @@ export const NotificationsPage: React.FC = () => {
                 {(['comfortable', 'compact'] as const).map((d) => (
                   <button
                     key={d}
-                    onClick={() => notificationCenterService.setDisplayDensity(d)}
+                    onClick={() => { notificationCenterService.setDisplayDensity(d); syncPrefsToBackend(); }}
                     className={`px-2 py-1 rounded-md capitalize transition ${
                       snapshot.preferences.displayDensity === d
                         ? 'bg-cyan-500 text-slate-950 font-bold'
@@ -271,7 +298,7 @@ export const NotificationsPage: React.FC = () => {
 
                   <div className="flex items-center gap-1 shrink-0">
                     <button
-                      onClick={() => notificationCenterService.moveWidget(widget.id, 'up')}
+                      onClick={() => { notificationCenterService.moveWidget(widget.id, 'up'); syncPrefsToBackend(); }}
                       disabled={idx === 0}
                       title="Move up"
                       aria-label={`Move ${widget.label} up`}
@@ -280,7 +307,7 @@ export const NotificationsPage: React.FC = () => {
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={() => notificationCenterService.moveWidget(widget.id, 'down')}
+                      onClick={() => { notificationCenterService.moveWidget(widget.id, 'down'); syncPrefsToBackend(); }}
                       disabled={idx === snapshot.preferences.dashboardWidgets.length - 1}
                       title="Move down"
                       aria-label={`Move ${widget.label} down`}
@@ -289,7 +316,7 @@ export const NotificationsPage: React.FC = () => {
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={() => notificationCenterService.toggleWidgetVisibility(widget.id)}
+                      onClick={() => { notificationCenterService.toggleWidgetVisibility(widget.id); syncPrefsToBackend(); }}
                       title={widget.visible ? 'Hide widget' : 'Show widget'}
                       aria-label={widget.visible ? `Hide ${widget.label}` : `Show ${widget.label}`}
                       className={`p-1 rounded border ${

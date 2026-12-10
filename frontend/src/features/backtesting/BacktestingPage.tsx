@@ -10,6 +10,7 @@ import { DataQualityDashboard } from '../../components/charts/DataQualityDashboa
 import { DataQualityMonitoringPanel } from '../../components/charts/DataQualityMonitoringPanel';
 import { DataQualityIntelligencePanel } from '../../components/charts/DataQualityIntelligencePanel';
 import { DataQualityWorkflowPanel } from '../../components/charts/DataQualityWorkflowPanel';
+import { api } from '../../services/api';
 import {
   buildEducationalReportMarkdown,
   buildIllustrativeHistoricalDataset,
@@ -99,6 +100,22 @@ export const BacktestingPage: React.FC<BacktestingPageProps> = () => {
       setDataset(parsed);
       if (parsed.quality.dateRangeStart) setStartDate(parsed.quality.dateRangeStart);
       if (parsed.quality.dateRangeEnd) setEndDate(parsed.quality.dateRangeEnd);
+      if (parsed.quality.isValid && parsed.quality.validRows > 0) {
+        void api.createResearchDataset({
+          name: file.name,
+          symbol: 'NIFTY',
+          timeframe: '1D',
+          rowCount: parsed.quality.validRows,
+          provenance: parsed.quality.provenance || 'USER_UPLOADED_CSV',
+          metadata: {
+            totalRows: parsed.quality.totalRows,
+            duplicateCount: parsed.quality.duplicateCount,
+            dateRangeStart: parsed.quality.dateRangeStart,
+            dateRangeEnd: parsed.quality.dateRangeEnd,
+          },
+          previewBars: parsed.bars.slice(0, 50),
+        }).catch(() => {});
+      }
       notificationCenterService.addNotification({
         category: 'HISTORICAL_ANALYSIS',
         severity: parsed.quality.isValid ? 'SUCCESS' : 'WARNING',
@@ -160,6 +177,49 @@ export const BacktestingPage: React.FC<BacktestingPageProps> = () => {
   );
 
   const output = useMemo(() => runEducationalBacktest(dataset.bars, config), [dataset.bars, config]);
+  const [savedRuns, setSavedRuns] = useState<any[]>([]);
+  const [savingRun, setSavingRun] = useState(false);
+
+  React.useEffect(() => {
+    api.listResearchBacktests(20, 0).then((res) => {
+      if (Array.isArray(res?.items)) setSavedRuns(res.items);
+    }).catch(() => {});
+  }, []);
+
+  const handleSaveBacktestRun = async () => {
+    setSavingRun(true);
+    try {
+      const saved = await api.saveResearchBacktest({
+        strategyName: config.strategy,
+        symbol: 'NIFTY',
+        timeframe: '1D',
+        config,
+        metrics: {
+          totalReturnPct: output.metrics?.totalReturnPct ?? 0,
+          winRatePct: output.metrics?.winRatePct ?? 0,
+          maxDrawdownPct: output.metrics?.maxDrawdownPct ?? 0,
+          totalTrades: output.trades.length,
+        },
+        provenance: dataset.quality?.provenance || 'ILLUSTRATIVE_SAMPLE_DATA',
+      });
+      if (saved?.item) {
+        setSavedRuns((prev) => [saved.item, ...prev.filter((r) => r.runId !== saved.item.runId)]);
+      }
+    } catch {
+      // Offline/unauthenticated safe fallback
+    } finally {
+      setSavingRun(false);
+    }
+  };
+
+  const handleDeleteBacktestRun = async (runUid: string) => {
+    try {
+      await api.deleteResearchBacktest(runUid);
+      setSavedRuns((prev) => prev.filter((r) => r.runId !== runUid));
+    } catch {
+      // Offline/unauthenticated safe fallback
+    }
+  };
 
   const handleExportReport = () => {
     const md = buildEducationalReportMarkdown(dataset.quality, config, output);
@@ -212,13 +272,23 @@ export const BacktestingPage: React.FC<BacktestingPageProps> = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleExportReport}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-500/50 text-xs font-medium text-slate-200 transition"
-        >
-          <Download className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Export Report (.md)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSaveBacktestRun}
+            disabled={savingRun}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-xs font-medium text-white transition"
+          >
+            <span>{savingRun ? 'Saving...' : `Save Run (${savedRuns.length} Persisted)`}</span>
+          </button>
+          <button
+            onClick={handleExportReport}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-500/50 text-xs font-medium text-slate-200 transition"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Export Report (.md)</span>
+          </button>
+        </div>
       </div>
 
       {/* 1. HISTORICAL DATA MANAGEMENT & QUALITY REPORT */}
@@ -594,6 +664,45 @@ export const BacktestingPage: React.FC<BacktestingPageProps> = () => {
             </div>
           )}
         </div>
+
+        {/* Persisted Backtest Runs */}
+        {savedRuns.length > 0 && (
+          <div className="terminal-card p-4 space-y-2.5 border-slate-800">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-200">
+              <span>Persisted Educational Backtest Runs ({savedRuns.length})</span>
+            </div>
+            <div className="divide-y divide-slate-800/70">
+              {savedRuns.map((run) => {
+                const runId = String(run.runId || run.id || '');
+                const ret = run.metrics?.totalReturnPct;
+                return (
+                  <div key={runId} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-white">{run.strategyName || 'Educational Strategy'}</span>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {run.symbol || 'NIFTY'} · {run.timeframe || '1D'}
+                      </span>
+                      {typeof ret === 'number' && Number.isFinite(ret) && (
+                        <span className={`font-mono font-bold ${ret >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {ret >= 0 ? '+' : ''}{ret.toFixed(2)}%
+                        </span>
+                      )}
+                    </div>
+                    {runId && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBacktestRun(runId)}
+                        className="px-2 py-1 rounded bg-rose-950/50 border border-rose-500/30 text-[11px] font-mono text-rose-300 hover:bg-rose-900/60 transition"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Limitations Card */}
         <div className="terminal-card p-4 space-y-2 border-amber-500/30">

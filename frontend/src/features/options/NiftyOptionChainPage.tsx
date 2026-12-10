@@ -206,14 +206,14 @@ export const NiftyOptionChainPage: React.FC = () => {
     }
   }, [selectedExpiry, loadData]);
 
-  // Auto-refresh interval
+  // Auto-refresh interval (only when option expiries are available and not in an error state)
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || !selectedExpiry || error) return;
     const interval = setInterval(() => {
       loadData();
     }, 10000);
     return () => clearInterval(interval);
-  }, [autoRefresh, loadData]);
+  }, [autoRefresh, selectedExpiry, error, loadData]);
 
   // Toggle archiver
   const handleToggleArchiver = async () => {

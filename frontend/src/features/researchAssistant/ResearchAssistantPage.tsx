@@ -30,6 +30,7 @@ import {
   buildResponseMarkdown,
 } from '../../services/researchAssistant/researchAssistantExportService';
 import { buildResearchAssistantContext } from '../../services/researchAssistant/researchContextService';
+import { api } from '../../services/api';
 import { researchConversationService } from '../../services/researchAssistant/researchConversationService';
 import {
   classifyResearchQuestionWithContext,
@@ -74,10 +75,16 @@ export const ResearchAssistantPage: React.FC<ResearchAssistantPageProps> = ({
   const submittingRef = useRef(false);
 
   useEffect(() => {
-    return researchConversationService.subscribe((list) => {
+    const unsub = researchConversationService.subscribe((list) => {
       setConversations(list);
       setActiveId((prev) => (list.some((c) => c.id === prev) ? prev : list[0]?.id || ''));
     });
+    api.listAssistantConversations(25, 0).then((res) => {
+      if (Array.isArray(res?.items) && res.items.length > 0) {
+        researchConversationService.hydrateFromBackend(res.items);
+      }
+    }).catch(() => {});
+    return unsub;
   }, []);
 
   const activeConversation = useMemo(
@@ -152,6 +159,26 @@ export const ResearchAssistantPage: React.FC<ResearchAssistantPageProps> = ({
         [userMsg, assistantMsg],
         updatedMemory
       );
+      void api.createAssistantConversation({
+        conversationId: activeConversation.id,
+        title: activeConversation.title,
+        topic: (activeConversation as any).topic || activeConversation.title,
+      }).then(() =>
+        Promise.all([
+          api.appendAssistantMessage(activeConversation.id, {
+            messageId: userMsg.id,
+            role: 'user',
+            content: userMsg.content,
+            citations: [],
+          }),
+          api.appendAssistantMessage(activeConversation.id, {
+            messageId: assistantMsg.id,
+            role: 'assistant',
+            content: assistantMsg.content,
+            citations: [],
+          }),
+        ])
+      ).catch(() => {});
       if (!questionText) setInputValue('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to generate research response.');

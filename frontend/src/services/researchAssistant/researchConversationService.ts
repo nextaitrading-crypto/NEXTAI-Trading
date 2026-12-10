@@ -322,6 +322,120 @@ export class ResearchConversationStore {
     }
     this.emit();
   }
+
+  hydrateFromBackend(backendItems: unknown[]): void {
+    if (!Array.isArray(backendItems) || backendItems.length === 0) return;
+
+    const mapById = new Map<string, ResearchConversation>();
+    for (const conv of this.conversations) {
+      mapById.set(conv.id, conv);
+    }
+
+    let changed = false;
+    for (const raw of backendItems) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      const id = String(item.conversationId ?? item.conversation_uid ?? item.id ?? '').trim();
+      if (!id) continue;
+
+      const rawMsgs = Array.isArray(item.messages) ? item.messages : [];
+      const parsedMsgs: ResearchChatMessage[] = [];
+      for (const rm of rawMsgs) {
+        if (!rm || typeof rm !== 'object') continue;
+        const m = rm as Record<string, unknown>;
+        const msgId = String(m.messageId ?? m.message_uid ?? m.id ?? '').trim();
+        const role = m.role === 'user' || m.role === 'assistant' ? m.role : null;
+        const content = typeof m.content === 'string' ? m.content : '';
+        if (!msgId || !role || !content) continue;
+        const createdAtIso =
+          typeof m.timestampIso === 'string'
+            ? m.timestampIso
+            : typeof m.createdAt === 'string'
+            ? m.createdAt
+            : typeof m.created_at === 'string'
+            ? m.created_at
+            : new Date().toISOString();
+        parsedMsgs.push({
+          id: msgId,
+          role,
+          content,
+          createdAtIso,
+        });
+      }
+
+      const existing = mapById.get(id);
+      if (existing) {
+        const existingMsgMap = new Map<string, ResearchChatMessage>();
+        for (const em of existing.messages) {
+          existingMsgMap.set(em.id, em);
+        }
+        let addedMsg = false;
+        for (const pm of parsedMsgs) {
+          if (!existingMsgMap.has(pm.id)) {
+            existingMsgMap.set(pm.id, pm);
+            addedMsg = true;
+          }
+        }
+        if (addedMsg) {
+          const mergedMsgs = Array.from(existingMsgMap.values()).sort(
+            (a, b) => new Date(a.createdAtIso).getTime() - new Date(b.createdAtIso).getTime()
+          );
+          const backendUpdated =
+            typeof item.updatedAt === 'string'
+              ? item.updatedAt
+              : typeof item.updated_at === 'string'
+              ? item.updated_at
+              : existing.updatedAtIso;
+          mapById.set(id, {
+            ...existing,
+            messages: mergedMsgs,
+            updatedAtIso:
+              new Date(backendUpdated).getTime() > new Date(existing.updatedAtIso).getTime()
+                ? backendUpdated
+                : existing.updatedAtIso,
+          });
+          changed = true;
+        }
+      } else {
+        const title =
+          typeof item.title === 'string' && item.title.trim()
+            ? item.title.trim()
+            : 'Research Session';
+        const createdAtIso =
+          typeof item.createdAt === 'string'
+            ? item.createdAt
+            : typeof item.created_at === 'string'
+            ? item.created_at
+            : new Date().toISOString();
+        const updatedAtIso =
+          typeof item.updatedAt === 'string'
+            ? item.updatedAt
+            : typeof item.updated_at === 'string'
+            ? item.updated_at
+            : createdAtIso;
+        const sortedMsgs = [...parsedMsgs].sort(
+          (a, b) => new Date(a.createdAtIso).getTime() - new Date(b.createdAtIso).getTime()
+        );
+        mapById.set(id, {
+          id,
+          title,
+          datasetId: 'NIFTY_1D_120',
+          memory: createEmptyConversationMemory('NIFTY_1D_120'),
+          createdAtIso,
+          updatedAtIso,
+          messages: sortedMsgs,
+        });
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.conversations = Array.from(mapById.values())
+        .sort((a, b) => new Date(b.updatedAtIso).getTime() - new Date(a.updatedAtIso).getTime())
+        .slice(0, MAX_CONVERSATIONS);
+      this.emit();
+    }
+  }
 }
 
 export const researchConversationService = new ResearchConversationStore(true);

@@ -9,6 +9,7 @@ import {
   Info,
   Network,
 } from 'lucide-react';
+import { api } from '../../services/api';
 import { buildResearchDatasetBundle } from '../../services/research/researchDatasetService';
 import { dataQualityMonitorService } from '../../services/dataQualityMonitorService';
 import { researchHistoryService } from '../../services/research/researchHistoryService';
@@ -310,6 +311,34 @@ export const ResearchIntelligencePage: React.FC<ResearchIntelligencePageProps> =
       primary.qualityReport.provenance.origin,
       `Generated & archived ${fresh.length} explainable research insight(s) for ${ref}.`
     );
+    void api.saveResearchDataQuality({
+      datasetId: primary.datasetId,
+      datasetName: primary.qualityReport.provenance.datasetName,
+      overallScore: primary.qualityReport.score,
+      grade: primary.qualityReport.grade,
+      rowCount: primary.qualityReport.validation.validRows,
+      anomalyCount: primary.qualityReport.anomalies.length,
+      anomalies: primary.qualityReport.anomalies.slice(0, 20).map((a) => ({
+        id: a.id,
+        type: a.type,
+        severity: a.severity,
+        timestamp: a.timestamp,
+      })),
+      provenance: primary.qualityReport.provenance.origin,
+      idempotencyKey: `dq-${primary.datasetId}-${primary.qualityReport.provenance.version}`,
+    }).catch(() => {});
+    void api.saveResearchReport({
+      datasetId: primary.datasetId,
+      title: `Explainable Insights: ${ref}`,
+      reportType: 'EXPLAINABLE_INSIGHTS',
+      category: 'RESEARCH_INTELLIGENCE',
+      summary: `Generated ${fresh.length} explainable research insight(s) for ${ref}.`,
+      findings: {
+        count: fresh.length,
+        titles: fresh.map((i) => i.title),
+      },
+      provenance: primary.qualityReport.provenance.origin,
+    }).catch(() => {});
   };
 
   const handleSaveInsight = (ins: ExplainableResearchInsight) => {
