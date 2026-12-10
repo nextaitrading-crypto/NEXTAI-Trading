@@ -1,4 +1,5 @@
 import { analyzeHistoricalMarketResearch } from '../research/historicalMarketResearchService.ts';
+import { buildEvidenceConsistencySummary } from '../research/evidenceConsistencyService.ts';
 import { analyzeTechnicalIndicatorResearch } from '../research/technicalIndicatorResearchService.ts';
 import { analyzeVolatilityResearch } from '../research/volatilityResearchService.ts';
 import type { ResearchDatasetBundle } from '../research/types.ts';
@@ -16,6 +17,10 @@ export function generateExplainableInsights(
   const provenance = qualityReport.provenance.origin;
 
   if (!qualityReport.validation.isValid || bars.length === 0) {
+    const invalidConsistency = buildEvidenceConsistencySummary({
+      barCount: bars.length,
+      qualityReport,
+    });
     return [
       {
         id: `ins-dq-invalid-${Date.now()}`,
@@ -26,6 +31,7 @@ export function generateExplainableInsights(
         calculationRef: 'analyzeDatasetQuality',
         methodology: 'Phase 57 OHLCV schema, timestamp, and bounds validation.',
         evidenceSufficiency: 'INSUFFICIENT',
+        consistencySummary: invalidConsistency,
         uncertaintyExplanation:
           'High uncertainty: zero valid bars passed schema and OHLC integrity checks.',
         measuredObservations: [
@@ -53,6 +59,13 @@ export function generateExplainableInsights(
   const vol = analyzeVolatilityResearch(bars, qualityReport.provenance.datasetName, provenance);
   const patterns = discoverHistoricalPatterns(bundle);
   const lastInd = ind.series.length > 0 ? ind.series[ind.series.length - 1] : null;
+  const consistencySummary = buildEvidenceConsistencySummary({
+    barCount: bars.length,
+    qualityReport,
+    marketResearch: mkt,
+    indicatorResearch: ind,
+    volatilityResearch: vol,
+  });
 
   const sufficiency: EvidenceSufficiency =
     bars.length >= 61 ? 'SUFFICIENT' : bars.length >= 21 ? 'PARTIAL' : 'INSUFFICIENT';
@@ -89,6 +102,7 @@ export function generateExplainableInsights(
       calculationRef: 'analyzeHistoricalMarketResearch',
       methodology: mkt.trendAnalysis.methodology,
       evidenceSufficiency: bars.length >= 20 ? 'SUFFICIENT' : 'INSUFFICIENT',
+      consistencySummary,
       uncertaintyExplanation: uncertaintyBase,
       measuredObservations: [
         `Period Return: ${mkt.priceBehavior.totalChangePct >= 0 ? '+' : ''}${mkt.priceBehavior.totalChangePct.toFixed(2)}% across ${bars.length} bars`,
@@ -123,6 +137,7 @@ export function generateExplainableInsights(
       methodology:
         'Computes SMA(20,50), EMA(20,50), RSI(14), MACD(12,26,9), Bollinger(20,2), and ATR(14) from validated OHLCV bars.',
       evidenceSufficiency: sufficiency,
+      consistencySummary,
       uncertaintyExplanation: uncertaintyBase,
       measuredObservations: [
         `Latest Close: ${bars[bars.length - 1].close.toFixed(2)} (${bars.length} valid bars)`,
@@ -154,6 +169,7 @@ export function generateExplainableInsights(
       calculationRef: 'analyzeVolatilityResearch',
       methodology: vol.formulasAndAssumptions.join(' '),
       evidenceSufficiency: sufficiency,
+      consistencySummary,
       uncertaintyExplanation: uncertaintyBase,
       measuredObservations: [
         `Max Historical Drawdown: ${vol.maxDrawdownPct.toFixed(2)}%`,

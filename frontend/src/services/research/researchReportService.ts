@@ -1,5 +1,6 @@
 import { buildDatasetHealthSummary } from '../dataQualityIntelligenceService.ts';
 import { dataQualityMonitorService } from '../dataQualityMonitorService.ts';
+import { buildEvidenceConsistencySummary } from './evidenceConsistencyService.ts';
 import {
   analyzeHistoricalMarketResearch,
   filterBarsByDateRange,
@@ -230,43 +231,15 @@ export function generateResearchReport(
     },
   ];
 
-  // Evidence consistency & conflict/insufficiency detection
-  const evidenceNotes: string[] = [];
-  if (filteredBars.length < 61) {
-    evidenceNotes.push(
-      `Insufficient history in selected window (${filteredBars.length} bars): long-horizon metrics (60-bar rolling vol requires >= 61 bars; SMA-50/EMA-50 require >= 50 bars; MACD requires >= 34 bars) are marked Unavailable rather than extrapolated.`
-    );
-  }
-  if (
-    marketResearch.trendAnalysis.classification === 'UPTREND_STRUCTURE' &&
-    lastInd?.rsi14 !== null &&
-    lastInd !== null &&
-    lastInd.rsi14 > 70
-  ) {
-    evidenceNotes.push(
-      `Conflicting/tension indicator note: Trend structure is UPTREND_STRUCTURE while RSI-14 (${lastInd.rsi14.toFixed(2)}) sits above 70; in historical research this indicates concentrated recent gains alongside elevated momentum rather than an automated signal.`
-    );
-  }
-  if (
-    marketResearch.trendAnalysis.classification === 'DOWNTREND_STRUCTURE' &&
-    lastInd?.rsi14 !== null &&
-    lastInd !== null &&
-    lastInd.rsi14 < 30
-  ) {
-    evidenceNotes.push(
-      `Conflicting/tension indicator note: Trend structure is DOWNTREND_STRUCTURE while RSI-14 (${lastInd.rsi14.toFixed(2)}) sits below 30; reflects sustained downside pressure in the sample.`
-    );
-  }
-  if (qualityReport.score < 85 || !qualityReport.validation.isValid) {
-    evidenceNotes.push(
-      `Data quality caveat: Phase 57 Quality Score is ${qualityReport.score}/100 (${qualityReport.grade}); anomalies or invalid rows may affect downstream indicator and volatility calculations.`
-    );
-  }
-  if (evidenceNotes.length === 0) {
-    evidenceNotes.push(
-      `All ${filteredBars.length} bars in the selected window satisfied validation and warmup requirements across Historical, Indicator, Volatility, and Data Quality modules.`
-    );
-  }
+  // Evidence consistency & conflict/insufficiency detection (shared helper)
+  const consistency = buildEvidenceConsistencySummary({
+    barCount: filteredBars.length,
+    qualityReport,
+    marketResearch,
+    indicatorResearch,
+    volatilityResearch: volResearch,
+  });
+  const evidenceNotes: string[] = [...consistency.notes];
 
   const educationalInterpretation: string[] = [];
   if (filteredBars.length === 0 || !qualityReport.validation.isValid) {

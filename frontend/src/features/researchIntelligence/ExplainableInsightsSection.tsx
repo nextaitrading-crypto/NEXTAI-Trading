@@ -246,6 +246,49 @@ export const ExplainableInsightsSection: React.FC<ExplainableInsightsSectionProp
                 </div>
               )}
 
+              {ins.consistencySummary && (
+                <div className="bg-slate-950/80 border border-indigo-500/30 rounded-lg p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                      Evidence Consistency &amp; Sufficiency Breakdown (Read-Only Educational)
+                    </span>
+                    <span className={`px-2 py-0.5 rounded border font-mono text-[10px] ${SUFFICIENCY_BADGE[ins.consistencySummary.evidenceSufficiency]}`}>
+                      {ins.consistencySummary.evidenceSufficiency}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] text-slate-300">
+                    <div>
+                      <span className="text-slate-400 font-semibold">Trend Direction: </span>
+                      <span>{ins.consistencySummary.trendDirection}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-semibold">Momentum Conditions: </span>
+                      <span>{ins.consistencySummary.momentumConditions}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-semibold">Evidence Sufficiency: </span>
+                      <span>{ins.consistencySummary.evidenceSufficiencyDetail}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-semibold">Historical Context: </span>
+                      <span>{ins.consistencySummary.historicalContext}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-semibold">Conflicting Indicators: </span>
+                      <span>
+                        {ins.consistencySummary.conflictingIndicators.length > 0
+                          ? ins.consistencySummary.conflictingIndicators.join(' ')
+                          : 'None detected in this window.'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-semibold">Uncertainty &amp; Scope: </span>
+                      <span>{ins.consistencySummary.uncertainty}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="bg-indigo-950/20 border border-indigo-500/30 rounded-lg p-3 space-y-1">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
                   Generated Educational Explanation (Not Verified Fact)

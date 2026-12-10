@@ -16,6 +16,11 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import {
+  formatUtcTimestamp,
+  isSafeHttpUrl,
+  normalizeVerificationStatus,
+} from '../../services/newsIntelligence/newsVerificationService';
+import {
   GLOBAL_EVENT_CATEGORIES,
   loadLiveNewsWorkspace,
   type LiveEventCluster,
@@ -46,25 +51,28 @@ const VERIFICATION_STATUSES: LiveVerificationStatus[] = [
 function badgeClass(status: string): string {
   switch (status) {
     case 'VERIFIED_BY_MULTIPLE_SOURCES':
+    case 'CONFIRMED_BY_MULTIPLE_SOURCES':
     case 'CONNECTED':
-      return 'bg-emerald-950/60 text-emerald-300 border-emerald-500/30';
+      return 'bg-emerald-950/80 text-emerald-200 border-emerald-500/50';
     case 'SINGLE_SOURCE_REPORT':
     case 'DEVELOPING':
-      return 'bg-cyan-950/60 text-cyan-300 border-cyan-500/30';
+      return 'bg-cyan-950/80 text-cyan-200 border-cyan-500/50';
     case 'DISPUTED':
+    case 'CONFLICTING_REPORTS':
     case 'CONFIG_REQUIRED':
     case 'DEGRADED':
-      return 'bg-amber-950/60 text-amber-300 border-amber-500/30';
+      return 'bg-amber-950/80 text-amber-200 border-amber-500/50';
     case 'OUTDATED':
-      return 'bg-slate-800 text-slate-300 border-slate-600';
+      return 'bg-slate-800/90 text-slate-200 border-slate-500/50';
+    case 'UNVERIFIED_CLAIM':
+    case 'PUBLIC_DISCUSSION_UNVERIFIED':
     default:
-      return 'bg-rose-950/60 text-rose-300 border-rose-500/30';
+      return 'bg-rose-950/80 text-rose-200 border-rose-500/50';
   }
 }
 
 function formatUtc(iso?: string | null): string {
-  if (!iso) return 'Unavailable';
-  return `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+  return formatUtcTimestamp(iso);
 }
 
 function categoryLabel(id: string): string {
@@ -381,14 +389,18 @@ export const NewsIntelligencePage: React.FC = () => {
                     <span>Retrieved: {formatUtc(art.retrievedAt)}</span>
                     <span>Attribution: {art.originalSourceAttribution}</span>
                   </div>
-                  <a
-                    href={art.originalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-medium"
-                  >
-                    Original Article <ExternalLink className="w-3 h-3" />
-                  </a>
+                  {isSafeHttpUrl(art.originalUrl) ? (
+                    <a
+                      href={art.originalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-medium"
+                    >
+                      Original Article <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : (
+                    <span className="text-[11px] font-mono text-slate-500">URL Unavailable</span>
+                  )}
                 </div>
               </div>
             ))
@@ -448,17 +460,26 @@ export const NewsIntelligencePage: React.FC = () => {
                     <div className="pt-1 space-y-1">
                       <div className="text-[11px] font-semibold text-emerald-300">Supporting Sources:</div>
                       <div className="flex flex-wrap gap-2">
-                        {evt.supportingSources.map((s, idx) => (
-                          <a
-                            key={`${evt.clusterId}-sup-${idx}`}
-                            href={s.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[11px] px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300 hover:border-cyan-500/40 inline-flex items-center gap-1"
-                          >
-                            {s.publisher} <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        ))}
+                        {evt.supportingSources.map((s, idx) =>
+                          isSafeHttpUrl(s.url) ? (
+                            <a
+                              key={`${evt.clusterId}-sup-${idx}`}
+                              href={s.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-cyan-300 hover:border-cyan-500/40 inline-flex items-center gap-1"
+                            >
+                              {s.publisher} <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          ) : (
+                            <span
+                              key={`${evt.clusterId}-sup-${idx}`}
+                              className="text-[11px] px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400"
+                            >
+                              {s.publisher} (URL Unavailable)
+                            </span>
+                          )
+                        )}
                       </div>
                     </div>
                   )}
@@ -469,9 +490,13 @@ export const NewsIntelligencePage: React.FC = () => {
                       {evt.conflictingSources.map((c, idx) => (
                         <div key={`${evt.clusterId}-conf-${idx}`} className="text-[11px] text-amber-100">
                           <span className="font-semibold">{c.publisher}:</span> {c.headline}{' '}
-                          <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-cyan-300 underline">
-                            Source
-                          </a>
+                          {isSafeHttpUrl(c.url) ? (
+                            <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-cyan-300 underline">
+                              Source
+                            </a>
+                          ) : (
+                            <span className="text-slate-400">(URL Unavailable)</span>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -498,28 +523,38 @@ export const NewsIntelligencePage: React.FC = () => {
             </div>
           ) : (
             data.socialPosts.map((post) => (
-              <div key={post.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2">
+              <div key={post.id} className="bg-rose-950/15 border border-dashed border-rose-500/40 rounded-xl p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-500/30 font-mono">
+                    <span className={`text-[10px] px-2 py-0.5 rounded border font-mono ${badgeClass(post.claimLabel)}`}>
+                      {normalizeVerificationStatus(post.claimLabel)}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 text-rose-200 border border-rose-500/30 font-mono">
                       {post.claimLabel}
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">
                       {post.platform}
                     </span>
-                    <span className="text-[11px] text-slate-400">Author: {post.author}</span>
+                    <span className="text-[11px] text-slate-300 font-mono">Author: {post.author || 'Unknown'}</span>
                   </div>
-                  <a
-                    href={post.originalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[11px] text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1"
-                  >
-                    Original Post <ExternalLink className="w-3 h-3" />
-                  </a>
+                  {isSafeHttpUrl(post.originalUrl) ? (
+                    <a
+                      href={post.originalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1"
+                    >
+                      Original Post <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : (
+                    <span className="text-[11px] font-mono text-slate-500">URL Unavailable</span>
+                  )}
                 </div>
                 <h3 className="text-sm font-semibold text-white">{post.title}</h3>
-                <p className="text-xs text-slate-300">{post.content}</p>
+                <p className="text-xs text-slate-200 leading-relaxed">{post.content}</p>
+                <div className="text-[11px] bg-slate-950/70 border border-rose-500/20 rounded-lg px-2.5 py-1.5 text-rose-200">
+                  <strong>Why Unverified:</strong> Originates from public social/community discussion without independent newsroom or official corroboration. Automated label — not human fact-checking.
+                </div>
                 <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
                   <span>Published: {formatUtc(post.publishedAt)}</span>
                   <span>Retrieved: {formatUtc(post.retrievedAt)}</span>

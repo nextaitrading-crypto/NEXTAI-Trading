@@ -1,3 +1,4 @@
+import type { EvidenceConsistencySummary } from '../research/evidenceConsistencyService.ts';
 import type { ResearchDatasetPresetId } from '../research/types.ts';
 
 export type IntelligenceSectionId =
@@ -134,6 +135,7 @@ export interface ExplainableResearchInsight {
   calculationRef: string;
   methodology: string;
   evidenceSufficiency: EvidenceSufficiency;
+  consistencySummary?: EvidenceConsistencySummary;
   uncertaintyExplanation: string;
   measuredObservations: string[];
   calculationFindings: string[];

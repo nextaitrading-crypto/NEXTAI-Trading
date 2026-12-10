@@ -10,7 +10,9 @@ export type VerificationStatus =
   | 'CONFIRMED_BY_MULTIPLE_SOURCES'
   | 'SINGLE_SOURCE_REPORT'
   | 'UNVERIFIED_CLAIM'
-  | 'CONFLICTING_REPORTS';
+  | 'CONFLICTING_REPORTS'
+  | 'DEVELOPING'
+  | 'OUTDATED';
 
 export type NewsSourceOrigin = 'ILLUSTRATIVE_SAMPLE_DATA' | 'PUBLIC_API_ADAPTER';
 
@@ -31,7 +33,9 @@ export interface NewsArticleItem {
   sourceName: string;
   sourceType: 'VERIFIED_NEWS_OUTLET' | 'OFFICIAL_RELEASE' | 'RESEARCH_WIRE';
   publishedAtIso: string;
+  retrievedAtIso?: string;
   eventAtIso?: string;
+  originalSourceAttribution?: string;
   summary: string;
   confirmedFacts: string[];
   analysisPoints: string[];
@@ -48,6 +52,7 @@ export interface PublicSocialPost {
   platform: 'X_PUBLIC' | 'REDDIT_PUBLIC' | 'MASTODON_PUBLIC' | 'YOUTUBE_PUBLIC';
   authorHandle: string;
   postedAtIso: string;
+  retrievedAtIso?: string;
   originalUrl: string;
   content: string;
   contextNote: string;
@@ -59,6 +64,7 @@ export interface PublicSocialPost {
 
 export interface EventTimelineEntry {
   timestampIso: string;
+  retrievedAtIso?: string;
   label: string;
   sourceName: string;
   isVerifiedReport: boolean;
@@ -70,6 +76,7 @@ export interface GlobalEventCluster {
   title: string;
   category: NewsCategory;
   verificationStatus: VerificationStatus;
+  verificationRationale?: string;
   whatHappened: string;
   whyItMatters: string;
   whatRemainsUncertain: string;
@@ -80,6 +87,7 @@ export interface GlobalEventCluster {
   articles: NewsArticleItem[];
   socialPosts: PublicSocialPost[];
   distinctVerifiedSourceCount: number;
+  syndicatedExcludedCount?: number;
   duplicateCount: number;
   origin: NewsSourceOrigin;
 }
